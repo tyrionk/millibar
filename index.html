@@ -202,7 +202,12 @@ body[data-tab=home] #credit{color:var(--h2);font-size:13px;max-width:980px}body[
 .ord li{align-items:center;gap:10px;min-height:56px;background:var(--bg);position:relative}.ord span{flex:1;line-height:1.2}
 .grip{width:44px;height:48px;display:grid;place-items:center;touch-action:none;color:var(--mute);cursor:grab}.grip svg{width:24px;height:24px}
 .ord .drag{z-index:2;box-shadow:0 4px 18px #0005;border-radius:10px;cursor:grabbing}.pm{height:44px;padding:0 12px;color:var(--blue)}
-nav button{padding:0;letter-spacing:-.1px}
+nav button{padding:0 3px;letter-spacing:-.1px;flex:1 0 auto}nav div{overflow-x:auto;scrollbar-width:none}nav div::-webkit-scrollbar{display:none}
+.tog{appearance:none;width:52px;height:32px;border-radius:16px;background:light-dark(#b9c5cc,#46596a);position:relative;flex:none;margin:0;cursor:pointer;transition:background .15s}.tog::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .15s}.tog:checked{background:light-dark(#0c66d0,#3d8be8)}.tog:checked::after{transform:translateX(20px)}
+.tbp{display:grid;grid-template-columns:1fr 44px 1fr;gap:4px;align-items:center;margin-top:14px}.tbp button:not(.ic){min-height:58px;border-radius:12px;background:var(--soft);padding:8px 12px;text-align:left;font-size:17px;font-weight:500;line-height:1.25;overflow-wrap:anywhere}.tbp small{display:block;font-size:13px;font-weight:400;color:var(--mute)}
+.tbt{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:10px;font-size:15px;flex-wrap:wrap}.tbt input{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 10px}
+.tbh{font-size:24px;margin:22px 0 4px}.tbl2{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:14px;margin:8px 0}.tbl2 i{display:inline-block;width:14px;height:14px;border-radius:4px;vertical-align:-2px;margin-right:6px}
+.tbr li{justify-content:space-between;align-items:center;gap:12px;padding:10px 0}.tbd{flex:none;border-radius:14px;padding:4px 12px;font-size:14px;font-weight:500;background:var(--soft)}
 </style>
 </head>
 <body data-tab="home">
@@ -253,6 +258,11 @@ nav button{padding:0;letter-spacing:-.1px}
  <div class="row" style="flex-wrap:nowrap;margin-top:6px"><b id="sndt" style="font-weight:600;flex:0 0 96px"></b><input type="range" id="sndr" min="0" max="71" value="0" aria-label="Sounding time"></div>
  <div class="meteo" id="skew"></div><div class="sun" id="idx"></div></div>
 </section>
+<section id="tb" hidden>
+ <div class="wrap" style="padding-top:18px"><div class="row"><h2>Turbulence</h2><div class="seg" id="tbm"><button data-v="flight">My flight</button><button data-v="spot">Above my spot</button></div></div>
+ <div id="tbf"><div class="tbp"><button id="tb-from"></button><button id="tbx" class="ic" aria-label="Swap from and to"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4 3 8l4 4M3 8h14M17 12l4 4-4 4M21 16H7"/></svg></button><button id="tb-to"></button></div><label class="tbt" for="tb-t">Take-off, your phone's time<input type="datetime-local" id="tb-t"></label></div>
+ <div id="tbo" aria-live="polite"></div></div>
+</section>
 <p class="mute wrap" id="credit" style="padding-top:26px">Forecast data by <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) from the national weather services named above. Radar by <a href="https://www.rainviewer.com/">RainViewer</a>. Map by <a href="https://openfreemap.org/">OpenFreeMap</a>, © OpenMapTiles, data © OpenStreetMap. Air quality from CAMS. Personal, non-commercial use.</p>
 </main>
 <nav aria-label="Views"><div id="tabs"></div></nav>
@@ -262,7 +272,7 @@ nav button{padding:0;letter-spacing:-.1px}
 <dialog id="dkey"><div class="in"><div class="row"><h2>Connect meteoblue</h2><button class="btn q" data-close>Close</button></div>
 <p>meteoblue is not open data, so it needs your own free key. It lasts a year and is for personal use.</p><ol style="padding-left:20px;margin:10px 0"><li>Make a free account at <a href="https://www.meteoblue.com/" target="_blank" rel="noopener">meteoblue.com</a>.</li><li>Open your account overview, then Weather API, and copy the key.</li><li>Paste it here. If it asks for a "shared secret", leave that off.</li></ol>
 <form id="mbform" class="set"><input id="mbk" type="password" autocomplete="off" spellcheck="false" placeholder="Your meteoblue key" aria-label="meteoblue key"><button class="btn">Save and use</button></form><p class="mute" style="margin-top:12px">The key stays in this browser and is only sent to meteoblue. To stay inside the free limit, the app asks for a new forecast at most every 8 hours per place. Save an empty box to remove the key.</p></div></dialog>
-<dialog id="dset"><div class="in"><div class="row"><h2>Settings</h2><button class="btn q" data-close>Done</button></div><div class="set" id="units"></div><button class="btn q" id="mbk2" style="margin-top:20px">meteoblue key</button></div></dialog>
+<dialog id="dset"><div class="in"><div class="row"><h2>Settings</h2><button class="btn q" data-close>Done</button></div><div class="set" id="units"></div><div class="set" style="margin-top:14px;border-top:1px solid var(--line);padding-top:14px"><label for="tbon"><span>Turbulence tab<small class="mute" style="display:block">For flights. Off until you want it.</small></span><input type="checkbox" id="tbon" class="tog"></label></div><button class="btn q" id="mbk2" style="margin-top:20px">meteoblue key</button></div></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>

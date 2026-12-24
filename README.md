@@ -19,3 +19,5 @@ meteoblue: each person enters their own free key in the app. It is stored only i
 Light and dark: follows the phone, or the choice under settings (`mb.theme`). `skyOf` holds the sky colours of both.
 
 `#at=lat,lon,name` opens the app at a place without saving it. The home screen widget uses it.
+
+Turbulence is an extra tab, off until switched on in the settings (`mb.tb`). It works out the Ellrod index (TI2) from GFS winds along a great circle, or above the spot. Limits 4, 8 and 12. Not for flight planning.

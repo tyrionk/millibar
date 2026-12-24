@@ -526,6 +526,61 @@ function renderSnd(){
  const c=h.cape?.[i];it.push(['Storm potential',!ok(c)?null:c<100?'Very low':c<500?'Low':c<1500?'Moderate':'High']);
  $('#idx').innerHTML=it.filter(x=>x[1]).map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('')}
 
+/* ---------- turbulence: an extra tab, off until it is switched on in the settings ---------- */
+/* Ellrod index (TI2) = vertical wind shear x (deformation + convergence), from GFS winds at the point and 0.5 degrees around it. Published limits: 4, 8 and 12 (x 1e-7 per s2). */
+const TL=[850,700,600,500,400,350,300,250,200,150],RAD=Math.PI/180,tbOn=()=>store.get('tb',false),zkm=p=>44.33*(1-(p/1013.250)**.1903);
+let tbMode='flight',FL={from:null,to:null,...store.get('flt',{})},tbTok=0,TBD=null;
+const TW=['Smooth','Light','Moderate','Strong'],TC=['light-dark(#d5eadb,#1f4031)','#f4d35e','#f0883e','#d43d3d'],tcls=v=>!ok(v)?-1:v<4?0:v<8?1:v<12?2:3;
+const gcd=(a,b)=>12742*Math.asin(Math.sqrt(Math.min(1,Math.sin((b.lat-a.lat)*RAD/2)**2+Math.cos(a.lat*RAD)*Math.cos(b.lat*RAD)*Math.sin((b.lon-a.lon)*RAD/2)**2)));
+function gcp(a,b,f){const d=gcd(a,b)/6371;if(d<1e-6)return{lat:a.lat,lon:a.lon};const A=Math.sin((1-f)*d)/Math.sin(d),B=Math.sin(f*d)/Math.sin(d),v=p=>[Math.cos(p.lat*RAD)*Math.cos(p.lon*RAD),Math.cos(p.lat*RAD)*Math.sin(p.lon*RAD),Math.sin(p.lat*RAD)],m=v(a),n=v(b),[x,y,z]=[0,1,2].map(i=>A*m[i]+B*n[i]);return{lat:Math.atan2(z,Math.hypot(x,y))/RAD,lon:Math.atan2(y,x)/RAD}}
+async function tbAir(pts,t0,t1){
+ const L5=pts.flatMap(p=>{const la=Math.max(-85,Math.min(85,p.lat)),dx=.5/Math.cos(la*RAD),w=o=>((o+540)%360)-180;return[[la,p.lon],[la,w(p.lon+dx)],[la,w(p.lon-dx)],[la+.5,p.lon],[la-.5,p.lon]]}),iso=t=>new Date(t*1000).toISOString().slice(0,13)+':00';
+ const q=m=>get('fc',{latitude:L5.map(x=>x[0].toFixed(2)).join(),longitude:L5.map(x=>x[1].toFixed(2)).join(),models:m,wind_speed_unit:'ms',timeformat:'unixtime',timezone:'GMT',start_hour:iso(t0),end_hour:iso(t1),hourly:TL.flatMap(p=>['wind_speed','wind_direction','temperature'].map(v=>`${v}_${p}hPa`)).join()+',surface_pressure,cape,precipitation,wind_gusts_10m'});
+ const good=j=>Array.isArray(j)&&j.length==L5.length&&j[0].hourly?.wind_speed_300hPa?.some(ok);let j=await q('ncep_gfs_global').catch(e=>{if(e.net)throw e;return null});if(!good(j))j=await q('ecmwf_ifs025');if(!good(j))throw new Error('No upper-air forecast for this time. It reaches about 2 weeks ahead.');return j}
+/* the index in each layer between two pressure levels, at one point and hour */
+function tbCol(J,k,t){
+ const S5=J.slice(k*5,k*5+5).map(x=>x.hourly),i=S5[0].time.reduce((b,x,n)=>Math.abs(x-t)<Math.abs(S5[0].time[b]-t)?n:b,0),ps=S5[0].surface_pressure?.[i]??1013,dx=2*.5*111200,out=[];
+ const lv=TL.filter(p=>p<ps-10&&S5.every(h=>ok(h[`wind_speed_${p}hPa`]?.[i])&&ok(h[`wind_direction_${p}hPa`]?.[i]))&&ok(S5[0][`temperature_${p}hPa`]?.[i])),uv=(h,p)=>{const s=h[`wind_speed_${p}hPa`][i],d=h[`wind_direction_${p}hPa`][i]*RAD;return[-s*Math.sin(d),-s*Math.cos(d)]};
+ for(let n=1;n<lv.length;n++){const a=lv[n-1],b=lv[n],W=S5.map(h=>{const x=uv(h,a),y=uv(h,b);return[(x[0]+y[0])/2,(x[1]+y[1])/2]}),lo=uv(S5[0],a),hi=uv(S5[0],b),Tm=(S5[0][`temperature_${a}hPa`][i]+S5[0][`temperature_${b}hPa`][i])/2+273.150,dz=29.270*Tm*Math.log(a/b);
+  const ux=(W[1][0]-W[2][0])/dx,vx=(W[1][1]-W[2][1])/dx,uy=(W[3][0]-W[4][0])/dx,vy=(W[3][1]-W[4][1])/dx,sh=Math.hypot(hi[0]-lo[0],hi[1]-lo[1])/dz;out.push({a,b,v:Math.max(0,sh*(Math.hypot(vx+uy,ux-vy)-(ux+vy)))*1e7})}
+ const h=S5[0];return{t,L:out,storm:(h.cape?.[i]??0)>=800&&(h.precipitation?.[i]??0)>=.3,gust:h.wind_gusts_10m?.[i]}}
+const tbAt=(c,p)=>c.L.find(l=>p<=l.a&&p>=l.b)?.v??null;
+const lhm=t=>new Date(t*1000).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}),lday=t=>new Date(t*1000).toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'});
+function tbForm(){
+ const v=FL.t&&FL.t>nowS()-3600?FL.t:(FL.t=Math.ceil(nowS()/3600)*3600+2*3600),z=new Date(v*1000),loc=new Date(z-z.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+ mark($('#tbm'),tbMode);$('#tbf').hidden=tbMode!='flight';for(const k of['from','to'])$('#tb-'+k).innerHTML=`<small>${k=='from'?'From':'To'}</small>${FL[k]?esc(FL[k].name):'Choose a city'}`;$('#tb-t').value=loc}
+async function loadTb(){
+ tbForm();const k=++tbTok,el=$('#tbo');TBD=null;
+ if(tbMode=='flight'&&!(FL.from&&FL.to)){el.innerHTML='<p class="load">Choose where you fly from and to.</p>';return}
+ if(tbMode=='flight'&&gcd(FL.from,FL.to)<80){el.innerHTML='<p class="load">These two places are too close together for a flight.</p>';return}
+ el.innerHTML='<p class="load">Reading the winds up high…</p>';
+ try{let xs,t0,t1,D=null;
+  if(tbMode=='flight'){const km=gcd(FL.from,FL.to),hrs=km/820+.4,n=Math.max(6,Math.min(16,Math.ceil(km/150)));t0=FL.t;t1=t0+hrs*3600;const ps=Array.from({length:n+1},(_,i)=>gcp(FL.from,FL.to,i/n)),J=await tbAir(ps,t0-1800,t1+3600);xs=ps.map((_,i)=>tbCol(J,i,t0+(t1-t0)*i/n));
+   /* climb and descent take 25 minutes, less on a short hop; cruise at 11 km, 9 km below 600 km */
+   const up=Math.min(1500,(t1-t0)*.35),top=km<600?9:11;D={km,hrs,top,alt:t=>Math.max(.2,Math.min(top,(t-t0)/up*top,(t1-t)/up*top)),up}}
+  else{t0=nowS();t1=t0+48*3600;const J=await tbAir([S.spot],t0-1800,t1);xs=Array.from({length:25},(_,i)=>tbCol(J,0,t0+i*7200))}
+  if(k!=tbTok)return;if(!xs.some(x=>x.L.length))throw new Error('No upper-air forecast for this time.');TBD={xs,t0,t1,D};renderTb()
+ }catch(e){if(k==tbTok)el.innerHTML=`<p class="load">${esc(e.message)}</p>`}}
+function renderTb(){
+ if(!TBD)return;const{xs,t0,t1,D}=TBD,el=$('#tbo'),pz=z=>1013.250*(1-z/44.330)**(1/.1903),badge=c=>c<0?'<span class="tbd">No data</span>':`<span class="tbd" style="background:${TC[c]};color:${c==3?'#fff':c?'#2a1a00':'light-dark(#174a2c,#c9efd7)'}">${TW[c]}</span>`;let head,sub,rows='';
+ if(D){const n=xs.length-1,path=Array.from({length:61},(_,i)=>{const t=t0+(t1-t0)*i/60,z=D.alt(t);return{t,z,v:tbAt(xs[Math.round(i/60*n)],pz(z))}}),c=path.map(x=>tcls(x.v)),mx=Math.max(...c),bad=path.filter((x,i)=>c[i]>=1),seg=[];
+  path.forEach((x,i)=>{if(c[i]==mx&&mx>0){const s=seg.at(-1);if(s&&i-s.i<=3){s.e=x.t;s.i=i}else seg.push({s:x.t,e:x.t,i})}});const storm=xs.filter(x=>x.storm);
+  head=mx<=0?'A smooth flight':`${TW[mx]} turbulence possible`;const part=s=>s.e-s.s<300?'around '+lhm(s.s):`from ${lhm(s.s)} to ${lhm(s.e)}`,ls=seg.slice(0,3).map(part),txt=ls.length>1?ls.slice(0,-1).join(', ')+' and '+ls.at(-1):ls[0]||'';
+  sub=mx<=0?'No rough clear air in the forecast along your route.':`${txt[0].toUpperCase()+txt.slice(1)}. In all, ${Math.max(1,Math.round(bad.length/61*100))}% of the flight is not smooth.`;if(storm.length)sub+=` Storm clouds possible around ${lhm(storm[0].t)}.`;
+  const ph=(a,b)=>Math.max(-1,...path.filter(x=>x.t>=a&&x.t<=b).map(x=>tcls(x.v))),gc=g=>!ok(g)?-1:g<11?0:g<16?1:g<22?2:3,gw=(g)=>ok(g)?`gusts ${W0(g)} ${wu()} at the ground`:'';
+  rows=[[`Take-off, ${esc(FL.from.name)}`,`${lhm(t0)}, ${gw(xs[0].gust)}`,gc(xs[0].gust)],['Climb',`to ${lhm(t0+D.up)}`,ph(t0,t0+D.up)],['Cruise',`at about ${D.top} km`,ph(t0+D.up,t1-D.up)],['Descent',`from ${lhm(t1-D.up)}`,ph(t1-D.up,t1)],[`Landing, ${esc(FL.to.name)}`,`about ${lhm(t1)}, ${gw(xs.at(-1).gust)}`,gc(xs.at(-1).gust)]].map(([a,b,c])=>`<li><span>${a}<small>${b}</small></span>${badge(c)}</li>`).join('')}
+ else{let b=null;for(const x of xs)for(const l of x.L)if(l.b<=500&&(!b||l.v>b.v))b={...l,t:x.t};const c=tcls(b?.v);head=c<=0?'Calm air up high':`${TW[c]} turbulence possible`;sub=c<=0?`Nothing rough above ${esc(S.spot.name)} in the next 48 hours.`:`Roughest on ${lday(b.t)} around ${lhm(b.t)}, ${Math.round(zkm(b.a))} to ${Math.round(zkm(b.b))} km up.`}
+ const W=el.clientWidth||360,Hh=250,l=34,b0=24,iw=W-l-6,ih=Hh-b0-8,Z=13.700,Y=z=>8+ih*(1-Math.min(z,Z)/Z),bw=iw/(xs.length-(D?1:0)),X=t=>l+(t-t0)/(t1-t0)*iw;let g='';
+ xs.forEach((x,i)=>{const cx=X(D?x.t:t0+i*7200),a=Math.max(l,cx-(D?bw/2:0)),e=Math.min(l+iw,cx+(D?bw/2:bw));if(e<=a)return;for(const q of x.L)g+=`<rect x="${a.toFixed(1)}" width="${(e-a+.4).toFixed(1)}" y="${Y(zkm(q.b)).toFixed(1)}" height="${(Y(zkm(q.a))-Y(zkm(q.b))+.4).toFixed(1)}" style="fill:${TC[tcls(q.v)]}"/>`;if(x.storm)g+=`<path d="M${(a+e)/2+2} ${Hh-b0-30}l-7 12h5l-2 9 8-13h-5z" style="fill:var(--ink)"/>`});
+ for(const z of[0,3,6,9,12])g+=`<path d="M${l} ${Y(z)}H${l+iw}" stroke="${css('ink')}" opacity=".14"/><text x="${l-6}" y="${Y(z)+4}" text-anchor="end">${z}</text>`;
+ if(D){const P=Array.from({length:61},(_,i)=>{const t=t0+(t1-t0)*i/60;return`${X(t).toFixed(1)} ${Y(D.alt(t)).toFixed(1)}`}).join('L');g+=`<path d="M${P}" fill="none" stroke="${css('bg')}" stroke-width="6" stroke-linejoin="round"/><path d="M${P}" fill="none" stroke="${css('ink')}" stroke-width="2.500" stroke-linejoin="round"/>`}
+ const nt=W<500?3:5;for(let i=0;i<=nt;i++){const t=t0+(t1-t0)*i/nt;g+=`<text x="${X(t)}" y="${Hh-6}" text-anchor="${i==0?'start':i==nt?'end':'middle'}">${D?lhm(t):new Date(t*1000).toLocaleDateString('en-GB',{weekday:'short'})+' '+lhm(t)}</text>`}
+ const far=(t0-nowS())/86400;
+ el.innerHTML=`<h2 class="tbh">${head}</h2><p>${sub}</p>${far>2?`<p class="mute" style="margin-top:6px">Your flight is ${Math.round(far)} days away. This can still change a lot, so look again the day before.</p>`:''}
+ <div class="meteo"><svg width="${W}" height="${Hh}" role="img" aria-label="Turbulence by height and time. ${head}. ">${g}</svg></div>
+ <p class="tbl2">${TW.map((w,i)=>`<span><i style="background:${TC[i]}"></i>${w}</span>`).join('')}</p><p class="mute">${D?`Height in km against time. The line is your flight: ${N0(D.km)} km, about ${Math.floor(D.hrs)} h ${String(Math.round(D.hrs%1*60)).padStart(2,'0')}.`:'Height in km against time, above your spot.'}</p>${rows?`<ul class="list tbr">${rows}</ul>`:''}
+ <p class="mute" style="margin-top:14px">Worked out from GFS winds with the Ellrod index, which finds rough clear air. It can miss bumps over mountains and in clouds, and it doesn't know your real route or height. For curiosity, not for flight planning.</p>`}
+
 /* ---------- rain map ---------- */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial',CDN='https://cdn.jsdelivr.net/npm/';
 const ML=store.get('cdnml',CDN+'maplibre-gl@6.20.0/dist/'),OML=store.get('cdnom',CDN+'@openmeteo/weather-map-layer@0.3.3/dist/');
@@ -689,20 +744,25 @@ $('#hm').addEventListener('click',e=>{const b=e.target.closest('[data-go],[data-
  el.addEventListener('touchend',e=>{if(!on)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;if(Math.abs(dx)<70||Math.abs(dy)>50)return;const p=pages(),i=p.findIndex(f=>same(f,S.spot)),n=p[i+(dx<0?1:-1)];if(n)setSpot(n)},{passive:true})}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)skyStop();else home()});
 /* ---------- navigation and dialogs ---------- */
-const TABS=[['home','Home','<path d="M7 17.500a4 4 0 0 1 .3-8 5.500 5.500 0 0 1 10.500 1.300 3.400 3.400 0 0 1-.6 6.700z"/>'],['fc','Forecast','<path d="M4 6h16M4 12h16M4 18h16M9 6v12M15 6v12"/>'],['map','Map','<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11z"/>'],['cmp','Models','<path d="M3 17c4 0 4-9 9-9s5 5 9 5M3 12c5 0 5 6 9 6s5-12 9-12"/>'],['ens','Certainty','<path d="M3 13c6-1 10-3 18-9M3 13c6 0 11 0 18 0M3 13c6 1 10 3 18 8"/>'],['snd','Sounding','<path d="M5 3v18h15M9 18l4-6-2-4 5-5"/>']];
-$('#tabs').innerHTML=TABS.map(([k,n,p])=>`<button data-t="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>${n}</button>`).join('');
+const TABS=[['home','Home','<path d="M7 17.500a4 4 0 0 1 .3-8 5.500 5.500 0 0 1 10.500 1.300 3.400 3.400 0 0 1-.6 6.700z"/>'],['fc','Forecast','<path d="M4 6h16M4 12h16M4 18h16M9 6v12M15 6v12"/>'],['map','Map','<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11z"/>'],['cmp','Models','<path d="M3 17c4 0 4-9 9-9s5 5 9 5M3 12c5 0 5 6 9 6s5-12 9-12"/>'],['ens','Certainty','<path d="M3 13c6-1 10-3 18-9M3 13c6 0 11 0 18 0M3 13c6 1 10 3 18 8"/>'],['snd','Sounding','<path d="M5 3v18h15M9 18l4-6-2-4 5-5"/>'],['tb','Turbulence','<path d="M3 8c3-4 5 4 8 0s5 4 10-1M3 15c3-4 5 4 8 0s5 4 10-1"/>']];
+const tabBar=()=>{$('#tabs').innerHTML=TABS.filter(([k])=>k!='tb'||tbOn()).map(([k,n,p])=>`<button data-t="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>${n}</button>`).join('');};tabBar();
 function openTab(k){
  S.tab=k;document.body.dataset.tab=k;for(const[t]of TABS)$('#'+t).hidden=t!=k;$('#credit').hidden=k=='map';$$('#tabs button').forEach(b=>b.dataset.t==k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  if(k!='map')stop();scrollTo(0,0);
- if(k=='home')home();else{skyStop();barColor()}if(k=='fc'&&F)meteogram();if(k=='map'){openMap();if(mapReady&&frames[fi]?.k=='n')show(fi)}if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd()}
-function setSpot(s){S.spot=s;store.set('spot',s);load()}
+ if(k=='home')home();else{skyStop();barColor()}if(k=='fc'&&F)meteogram();if(k=='map'){openMap();if(mapReady&&frames[fi]?.k=='n')show(fi)}if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd();if(k=='tb')loadTb()}
+let pickFor=null;
+function setSpot(s){if(pickFor){FL[pickFor]=s;pickFor=null;store.set('flt',FL);return loadTb()}S.spot=s;store.set('spot',s);load();if(S.tab=='tb')loadTb()}
 function setModel(m){if(m==S.model)return;S.model=m;SND=null;loadFc()}
 function places(l,t){$('#res').innerHTML=(l===S.favs?'<li><button class="go" data-gps>Use my location</button></li>':'')+l.map((p,i)=>`<li><button class="go" data-i="${i}">${esc(p.name)}<small>${esc(p.sub)}</small></button></li>`).join('')+(t?`<li><p class="mute" style="padding:12px 0">${t}</p></li>`:'');$('#res').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('gps'in b.dataset)return gps(b);$('#dsearch').close();setSpot(l[+b.dataset.i])}}
 function gps(b){b.textContent='Finding you…';if(!navigator.geolocation)return b.textContent='Your browser does not share its location';navigator.geolocation.getCurrentPosition(p=>{$('#dsearch').close();setSpot({name:'My location',sub:'',lat:+p.coords.latitude.toFixed(4),lon:+p.coords.longitude.toFixed(4)})},()=>b.textContent='Location is blocked here. Search for your town instead.',{timeout:9000})}
 let qt;$('#q').oninput=e=>{clearTimeout(qt);const q=e.target.value.trim();if(q.length<2)return places(S.favs,S.favs.length?'':'Spots you star appear here.');qt=setTimeout(async()=>{try{const j=await get('geo',{name:q,count:10,language:'en'});if($('#q').value.trim()!=q)return;const r=(j.results||[]).map(x=>({name:x.name,sub:[x.admin1,x.country].filter(Boolean).join(', '),lat:x.latitude,lon:x.longitude}));places(r,r.length?'':'No place found with that name.')}catch(e){places([],esc(e.message))}},250)};
-$('#spot').onclick=()=>{$('#q').value='';places(S.favs,S.favs.length?'':'Spots you star appear here.');$('#dsearch').showModal();$('#q').focus()};
+const askSpot=f=>{pickFor=f;$('#q').value='';places(S.favs,S.favs.length?'':'Spots you star appear here.');$('#dsearch').showModal();$('#q').focus()};
+$('#spot').onclick=()=>askSpot(null);$('#dsearch').addEventListener('close',()=>setTimeout(()=>pickFor=null));
+$('#tb-from').onclick=()=>askSpot('from');$('#tb-to').onclick=()=>askSpot('to');$('#tbx').onclick=()=>{[FL.from,FL.to]=[FL.to,FL.from];store.set('flt',FL);loadTb()};
+$('#tb-t').onchange=e=>{const t=new Date(e.target.value).getTime()/1000;if(ok(t)){FL.t=t;store.set('flt',FL);loadTb()}};
+$('#tbon').onchange=e=>{store.set('tb',e.target.checked);tabBar();openTab(e.target.checked?S.tab:S.tab=='tb'?'home':S.tab)};
 $('#star').onclick=()=>{S.favs=S.favs.some(f=>same(f,S.spot))?S.favs.filter(f=>!same(f,S.spot)):[...S.favs,S.spot];store.set('favs',S.favs);head()};
-$('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=`<label for="u-theme">Appearance<select id="u-theme">${Object.entries({auto:'Same as phone',light:'Light',dark:'Dark'}).map(([v,x])=>`<option value="${v}"${theme()==v?' selected':''}>${x}</option>`).join('')}</select></label>`+Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#dset').showModal()};
+$('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=`<label for="u-theme">Appearance<select id="u-theme">${Object.entries({auto:'Same as phone',light:'Light',dark:'Dark'}).map(([v,x])=>`<option value="${v}"${theme()==v?' selected':''}>${x}</option>`).join('')}</select></label>`+Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#tbon').checked=tbOn();$('#dset').showModal()};
 $('#mbk2').onclick=()=>{$('#dset').close();keyDialog()};
 $('#mbform').onsubmit=e=>{e.preventDefault();store.set('mbkey',$('#mbk').value.trim());store.set('mbc',{});$('#dkey').close();CMP=null;if(mbKey()){S.model='';setModel('meteoblue')}else if(S.model=='meteoblue')setModel('mix')};
 $('#units').onchange=e=>{if(e.target.id=='u-theme'){store.set('theme',e.target.value);return setTheme()}S.u[e.target.id.slice(2)]=e.target.value;store.set('u',S.u);load()};
@@ -717,7 +777,7 @@ pick('#mrange',v=>{S.mr=+v;store.set('mr',S.mr);mark($('#mrange'),v);meteogram()
 $('#days').onclick=e=>{const b=e.target.closest('[data-d]'),th=b&&$(`#tsc th[data-d="${b.dataset.d}"]`);if(th)$('#tsc').scrollTo({left:th.offsetLeft,behavior:'smooth'})};
 pick('#cmet',v=>{S.cm=v;renderCmp()});pick('#cview',v=>{S.cv=v;$('#cheat').scrollLeft=0;renderCmp()});
 $('#cheat').onclick=e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!=S.model){setModel(b.dataset.m);renderCmp();loadRuns()}};
-pick('#echips',v=>{S.ens=v;store.set('ens',v);loadEns()});
+pick('#tbm',v=>{tbMode=v;loadTb()});pick('#echips',v=>{S.ens=v;store.set('ens',v);loadEns()});
 $('#sndr').oninput=renderSnd;
 $('#cast').onclick=e=>{const b=e.target.closest('[data-v]');if(b){castView=b.dataset.v;renderCast()}if(e.target.id=='tomap')openTab('map')};
 pick('#msegs',v=>{stop();show(+v)});
@@ -725,13 +785,14 @@ pick('#mapchips',v=>{mapM=v;store.set('mapM2',v);mapChips();if(map&&mapReady)loa
 $('#fr').oninput=e=>{stop();show(+e.target.value)};$('#play').onclick=()=>playing?stop():frames.length&&play();
 $('#msg').onclick=e=>{if(e.target.id=='retry'){S.demo=false;mem.clear();msg('');load()}if(e.target.id=='mbset')keyDialog();if(e.target.id=='godemo'){S.demo=true;load()}};
 let rw=innerWidth,rt;addEventListener('resize',()=>{if(innerWidth==rw)return;rw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>openTabSoft(),150)});
-function openTabSoft(){if(S.tab=='home')home();if(S.tab=='fc')meteogram();if(S.tab=='cmp')renderCmp();if(S.tab=='ens')renderEns();if(S.tab=='snd')renderSnd()}
+function openTabSoft(){if(S.tab=='home')home();if(S.tab=='fc')meteogram();if(S.tab=='cmp')renderCmp();if(S.tab=='ens')renderEns();if(S.tab=='snd')renderSnd();if(S.tab=='tb')renderTb()}
 /* fetch everything again after 30 minutes, on return or while the app stays open; the spot, tab and scroll position are kept */
 let seen=nowS();const refresh=()=>{if(document.hidden||S.demo||playing||nowS()-seen<1800||$('dialog[open]'))return;seen=nowS();mem.clear();const x=$('#tsc').scrollLeft,y=scrollY;load(true).then(()=>{$('#tsc').scrollLeft=x;scrollTo(0,y);if(map&&mapReady)loadFrames()})};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else refresh()});setInterval(refresh,60000);
 
 /* ---------- made-up data, only after the person asks for it ---------- */
 function demo(host,q){
+ if(host=='fc'&&String(q.latitude).includes(',')){const lo=q.longitude.split(',');return q.latitude.split(',').map((la,i)=>{const j=demo(host,{...q,latitude:'0',longitude:'0'}),a=+la,o=+lo[i];for(const v in j.hourly){const m=v.match(/^wind_(speed|direction)_(\d+)hPa/);if(m)j.hourly[v]=j.hourly[v].map((x,n)=>m[1]=='speed'?Math.max(1,x+9*Math.sin(a*.9+o*.7+m[2]/70+n/9)):x+14*Math.sin(o*1.300-a+m[2]/90))}return j})}
  const rnd=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCodeAt(),16777619);return((h^h>>>15)>>>0)/4294967296};
  const o=3600*Math.round(S.spot.lon/15),t0=Math.floor((nowS()+o)/D)*D-o,days=+(q.forecast_days||7),N=days*24,time=Array.from({length:N},(_,i)=>t0+i*H);
  if(host=='geo')return{results:[{name:'Sample town',admin1:'Demo',country:'Nowhere',latitude:52.1,longitude:5.1}]};
