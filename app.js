@@ -547,7 +547,7 @@ async function openMap(){
  for(const b of[.055,.1,.2,.3,.5,.75,1,1.500,2,3,4,5.500,7,9,12,16,20,30,40]){sc.breakpoints.push(b);sc.colors.push([...cr(b),b<.3?.55:b<1?.75:.88])}
  mapSet={...om.defaultOmProtocolSettings,colorScales:{...om.defaultOmProtocolSettings.colorScales,precipitation:sc}};
  ml.addProtocol('om',(p,a)=>om.omProtocol(p,a,mapSet));
- const dark=getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0)<380;
+ const dark=isDark();
  try{map=new ml.Map({container:'gl',style:store.get('style','https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron')),center:[S.spot.lon,S.spot.lat],zoom:6.200,maxZoom:11,attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});}catch(e){console.warn(e);map=null;ftxt('This browser cannot draw the map','It needs WebGL, which is switched off or missing here');return}
  map.touchZoomRotate.disableRotation();map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-right');
  map.on('error',e=>console.warn('map',e.error?.message||e));
@@ -596,29 +596,37 @@ async function tapMap(e){
  if(f?.k=='n'&&NC){const[x,y]=toPx(lat,lng),c=castAt(x,y,f.t);v=c.p==null?'<b>Too far from your spot</b>':`<b>${c.wet?P1(c.r)+' '+pu()+'/h':c.p>.2?'Maybe rain':'Dry'}</b><div>at ${hm(f.t)}</div>`}
  el.innerHTML=`${v}<button>Forecast for this point</button>`;el.querySelector('button').onclick=()=>{p.remove();setSpot({name:`${lat.toFixed(2)}, ${lng.toFixed(2)}`,sub:'Point on the map',lat:+lat.toFixed(4),lon:+(((lng+540)%360)-180).toFixed(4)});openTab('fc')}}
 
+/* ---------- light and dark: follows the phone, or the choice in the settings ---------- */
+const night=matchMedia('(prefers-color-scheme:dark)'),theme=()=>store.get('theme','auto'),isDark=()=>theme()=='dark'||theme()!='light'&&night.matches;
+function setTheme(){const t=theme(),e=document.documentElement;if(t=='auto')delete e.dataset.theme;else e.dataset.theme=t;skyStop();if(map){stop();mapGen++;map.remove();map=null;mapReady=false;frames=[]}
+ if(S.tab=='map')openMap();else openTabSoft();if(S.tab!='home')barColor()}
+night.addEventListener('change',()=>{if(theme()=='auto')setTheme()});
+const barColor=()=>document.querySelector('meta[name=theme-color]').content=isDark()?'#0e1a21':'#223d4d';
+
 /* ---------- home: one calm page per place ---------- */
 const same=(a,b)=>a.lat==b.lat&&a.lon==b.lon;
 const mixc=(a,b,f)=>'#'+hx(a).map((x,i)=>Math.round(x+(hx(b)[i]-x)*f).toString(16).padStart(2,'0')).join('');
 /* sky colours from the weather and the light: 0 night, 1 day, with a warm band around sunrise and sunset */
 function skyOf(code,day,rise,set){
  const t=nowS(),near=Math.min(Math.abs(t-(rise||0)),Math.abs(t-(set||0)))/60,glow=near<45?1-near/45:0,k=code>=95?'storm':code>=70&&code<80||code==85||code==86?'snow':code>=51?'rain':code>=45?'fog':code==3?'dull':code==2?'part':'clear';
- let[a,b]=(day?{clear:['#1a62b5','#4f93d6'],part:['#2f6ba8','#6495c0'],dull:['#4b6478','#71899b'],fog:['#66757f','#8a969d'],rain:['#36495a','#5b7081'],snow:['#5f7689','#8799a8'],storm:['#23293a','#474f63']}:{clear:['#07112b','#27386a'],part:['#101a33','#33435f'],dull:['#18222e','#364554'],fog:['#262f37','#48535c'],rain:['#121a25','#2e3c4b'],snow:['#232f3d','#4a5a6b'],storm:['#11131f','#2d3145']})[k];
- if(glow&&['clear','part','dull'].includes(k)){a=mixc(a,'#3c4a86',glow*.6);b=mixc(b,k=='dull'?'#a07a78':'#d1845f',glow*.8)}
+ const dk=isDark(),L4={clear:['#a4cdfa','#e2f0ff'],part:['#b2cfea','#e6eff8'],dull:['#c2ced8','#e8edf1'],fog:['#cfd6da','#eef1f3'],rain:['#abbccc','#dde6ed'],snow:['#c9d8e6','#f2f6fa'],storm:['#a7adc3','#dcdfeb']};
+ let[a,b]=(dk?day?{clear:['#0d3464','#2a5d96'],part:['#17395c','#3a5d80'],dull:['#25323e','#475865'],fog:['#323c43','#566067'],rain:['#1b2733','#3b4b59'],snow:['#314151','#576878'],storm:['#161a27','#353b50']}:{clear:['#07112b','#27386a'],part:['#101a33','#33435f'],dull:['#18222e','#364554'],fog:['#262f37','#48535c'],rain:['#121a25','#2e3c4b'],snow:['#232f3d','#4a5a6b'],storm:['#11131f','#2d3145']}:day?L4:{...L4,clear:['#b4bdea','#e9e6f8'],part:['#b9c2e2','#e7e8f4'],dull:['#b9c3d3','#e4e8ef']})[k];
+ if(glow&&['clear','part','dull'].includes(k)){a=mixc(a,dk?'#2f3a70':'#b9b4e4',glow*.6);b=mixc(b,dk?k=='dull'?'#7d5f62':'#a9664c':k=='dull'?'#f3dcd2':'#ffd6b5',glow*.8)}
  return[a,b,k]}
 let skyRaf=0,skyKind='';
 const skyStop=()=>{cancelAnimationFrame(skyRaf);skyRaf=0;skyKind=''};
 function skyRun(kind,day,heavy){
- const key=kind+day+heavy+innerWidth;if(key==skyKind)return;skyStop();skyKind=key;
+ const dk=isDark(),key=kind+day+heavy+innerWidth+dk;if(key==skyKind)return;skyStop();skyKind=key;
  const c=$('#skyc'),x=c.getContext('2d'),W=c.width=innerWidth,Hh=c.height=innerHeight,still=matchMedia('(prefers-reduced-motion:reduce)').matches,R=Math.random,p=[];
- const drops=kind=='rain'||kind=='storm'?(heavy?130:70):kind=='snow'?80:0,stars=!day&&(kind=='clear'||kind=='part')?(kind=='clear'?90:40):0,puffs=kind=='clear'?0:kind=='part'?4:7;
+ const drops=kind=='rain'||kind=='storm'?(heavy?130:70):kind=='snow'?80:0,stars=dk&&!day&&(kind=='clear'||kind=='part')?(kind=='clear'?90:40):0,puffs=kind=='clear'?0:kind=='part'?4:7;
  for(let i=0;i<drops;i++)p.push({x:R()*W,y:R()*Hh,v:kind=='snow'?30+R()*40:620+R()*380,s:R()});
  const st=Array.from({length:stars},()=>[R()*W,R()*Hh*.7,.5+R()*1.100,R()*6]),cl=Array.from({length:puffs},(_,i)=>({x:R()*W*1.300-W*.15,y:Hh*(.02+R()*.3),r:W*(.22+R()*.22),v:3+R()*5}));
  let l=performance.now();
  const draw=n=>{const dt=Math.min(.05,(n-l)/1000);l=n;x.clearRect(0,0,W,Hh);
   for(const[a,b,r,f]of st){x.globalAlpha=.35+.45*Math.abs(Math.sin(n/1600+f));x.fillStyle='#fff';x.beginPath();x.arc(a,b,r,0,7);x.fill()}
-  x.globalAlpha=1;for(const q of cl){q.x+=q.v*dt;if(q.x-q.r>W)q.x=-q.r;const g=x.createRadialGradient(q.x,q.y,0,q.x,q.y,q.r);const a=day?.17:.08;g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(q.x-q.r,q.y-q.r,q.r*2,q.r*2)}
-  if(kind=='snow'){x.fillStyle='#fff';for(const q of p){q.y+=q.v*dt;q.x+=Math.sin(n/900+q.s*9)*.4;if(q.y>Hh){q.y=-4;q.x=R()*W}x.globalAlpha=.35+q.s*.5;x.beginPath();x.arc(q.x,q.y,1+q.s*1.800,0,7);x.fill()}}
-  else if(drops){x.strokeStyle='#cfe4f7';x.lineWidth=1.200;for(const q of p){q.y+=q.v*dt;q.x-=q.v*dt*.12;if(q.y>Hh){q.y=-20;q.x=R()*W*1.150}x.globalAlpha=.12+q.s*.28;const h=10+q.s*14;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x-h*.12,q.y+h);x.stroke()}}
+  x.globalAlpha=1;for(const q of cl){q.x+=q.v*dt;if(q.x-q.r>W)q.x=-q.r;const g=x.createRadialGradient(q.x,q.y,0,q.x,q.y,q.r);const a=dk?day?.12:.08:.5;g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(q.x-q.r,q.y-q.r,q.r*2,q.r*2)}
+  if(kind=='snow'){x.fillStyle=dk?'#fff':'#7f9dbd';for(const q of p){q.y+=q.v*dt;q.x+=Math.sin(n/900+q.s*9)*.4;if(q.y>Hh){q.y=-4;q.x=R()*W}x.globalAlpha=.35+q.s*.5;x.beginPath();x.arc(q.x,q.y,1+q.s*1.800,0,7);x.fill()}}
+  else if(drops){x.strokeStyle=dk?'#cfe4f7':'#2f5f8f';x.lineWidth=1.200;for(const q of p){q.y+=q.v*dt;q.x-=q.v*dt*.12;if(q.y>Hh){q.y=-20;q.x=R()*W*1.150}x.globalAlpha=.12+q.s*.28;const h=10+q.s*14;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x-h*.12,q.y+h);x.stroke()}}
   if(!still)skyRaf=requestAnimationFrame(draw)};
  draw(l+16)}
 const word3=(v,l)=>l.find(x=>v<x[0])?.[1]??l.at(-1)[1];
@@ -642,7 +650,7 @@ function drawHome(){
  const ev=[rise,dd.sunrise?.[1]].filter(Boolean).map(t=>[t,'Sunrise']).concat([set,dd.sunset?.[1]].filter(Boolean).map(t=>[t,'Sunset']));
  let hrs='';for(let k=0;k<26&&ok(h.temperature_2m?.[i+k]);k++){const t=h.time[i+k],p=P[i+k+1],q=h.precipitation_probability?.[i+k+1];
   hrs+=`<div><span>${k?p2(L(t).getUTCHours()):'Now'}</span>${icon(k?h.weather_code?.[i+k]:code,k?h.is_day?.[i+k]??1:day)}<em>${p>=.1?P1(p)+' '+pu():q>=20?Math.round(q)+'%':''}</em><b>${T0(k?h.temperature_2m[i+k]:temp)}</b></div>`;
-  for(const[e,n]of ev)if(e>t&&e<=t+H)hrs+=`<div><span>${hm(e)}</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 23h22" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M9 23a7 7 0 0 1 14 0z" fill="#ffb52e"/><path d="M16 ${n=='Sunrise'?'5v7m-3-4 3-3 3 3':'5v7m-3-3 3 3 3-3'}" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><em></em><b class="sm">${n}</b></div>`}
+  for(const[e,n]of ev)if(e>t&&e<=t+H)hrs+=`<div><span>${hm(e)}</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 23h22" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9 23a7 7 0 0 1 14 0z" fill="#ffb52e"/><path d="M16 ${n=='Sunrise'?'5v7m-3-4 3-3 3 3':'5v7m-3-3 3 3 3-3'}" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><em></em><b class="sm">${n}</b></div>`}
  /* days */
  const ds=[...new Set(h.time.map(dayNo))].filter(d=>d>=d0).map(d=>({d,...dayStats(h,d)})).filter(x=>x.max!=null).slice(0,10),lo=Math.min(...ds.map(x=>x.min)),hi=Math.max(...ds.map(x=>x.max)),pos=v=>(v-lo)/(hi-lo||1)*100,rgb=v=>`rgb(${C.temp(v)})`;
  const rows=ds.map(x=>`<button data-day="${x.d}"><span>${x.d==d0?'Today':wd(x.d*D-off)}</span><i>${icon(dayCode(x.d),1)}${x.rain>=.1?`<em>${P1(x.rain)} ${pu()}</em>`:''}</i><s>${T0(x.min)}</s><u><u style="left:${pos(x.min)}%;right:${100-pos(x.max)}%;background:linear-gradient(90deg,${rgb(x.min)},${rgb(x.max)})"></u>${x.d==d0&&ok(temp)?`<b style="left:${Math.max(0,Math.min(100,pos(temp)))}%"></b>`:''}</u><strong>${T0(x.max)}</strong></button>`).join('');
@@ -650,16 +658,16 @@ function drawHome(){
  const tile=(t,big,sub,x='',cls='')=>`<div class="tile ${cls}"><h3>${t}</h3>${big?`<p class="big">${big}</p>`:''}${x}<p class="sub">${sub}</p></div>`,T=[],bar=(v,cols)=>`<div class="gb" style="background:linear-gradient(90deg,${cols})"><i style="left:${Math.max(2,Math.min(98,v))}%"></i></div>`;
  const w=c?.wind_speed_10m??at('wind_speed_10m'),wdr=c?.wind_direction_10m??at('wind_direction_10m'),gs=c?.wind_gusts_10m??at('wind_gusts_10m'),fl=S.model=='mix'||S.model=='best_match'?c?.apparent_temperature??lerp('apparent_temperature'):lerp('apparent_temperature');
  if(ok(fl)&&ok(temp))T.push(tile('Feels like',T0(fl),fl<temp-2?'Wind makes it feel colder.':fl>temp+2?'Humidity makes it feel warmer.':'Close to the real temperature.'));
- if(ok(w)&&ok(wdr))T.push(tile('Wind','',`${ok(gs)?`Gusts ${W0(gs)} ${wu()}`:''}`,`<svg class="cmp" viewBox="0 0 120 120">${Array.from({length:60},(_,k)=>`<path d="M60 6v${k%15?5:9}" transform="rotate(${k*6} 60 60)" stroke="#fff" stroke-opacity="${k%15?.4:.9}" stroke-width="1.500"/>`).join('')}${[['N',60,28],['E',98,64],['S',60,101],['W',22,64]].map(q=>`<text x="${q[1]}" y="${q[2]}">${q[0]}</text>`).join('')}<g transform="rotate(${wdr+180} 60 60)"><path d="M60 9l6 11h-12z" fill="#fff"/><path d="M60 18V34M60 86V108" stroke="#fff" stroke-width="2.500"/></g><circle cx="60" cy="60" r="21" fill="#0003"/><text class="v" x="60" y="62">${W0(w)}</text><text x="60" y="75">${wu()}</text></svg>`));
+ if(ok(w)&&ok(wdr))T.push(tile('Wind','',`${ok(gs)?`Gusts ${W0(gs)} ${wu()}`:''}`,`<svg class="cmp" viewBox="0 0 120 120">${Array.from({length:60},(_,k)=>`<path d="M60 6v${k%15?5:9}" transform="rotate(${k*6} 60 60)" stroke="currentColor" stroke-opacity="${k%15?.4:.9}" stroke-width="1.500"/>`).join('')}${[['N',60,28],['E',98,64],['S',60,101],['W',22,64]].map(q=>`<text x="${q[1]}" y="${q[2]}">${q[0]}</text>`).join('')}<g transform="rotate(${wdr+180} 60 60)"><path d="M60 9l6 11h-12z" fill="currentColor"/><path d="M60 18V34M60 86V108" stroke="currentColor" stroke-width="2.500"/></g><circle cx="60" cy="60" r="21" fill="var(--trk)"/><text class="v" x="60" y="62">${W0(w)}</text><text x="60" y="75">${wu()}</text></svg>`));
  const r24=P.slice(i+1,i+25),sum=r24.every(ok)&&r24.length>20?r24.reduce((a,b)=>a+b,0):null,past=P.slice(Math.max(0,i-23),i+1).filter(ok).reduce((a,b)=>a+b,0),nx=ds.slice(1).find(x=>x.rain>=1);
  if(sum!=null)T.push(tile('Rain, next 24 h',`${P1(sum)}<small> ${pu()}</small>`,sum>=1||!nx?`${nx?`Next wet day ${wd(nx.d*D-off)}, ${P1(nx.rain)} ${pu()}.`:'No wet day in sight.'}`:`${P1(nx.rain)} ${pu()} on ${wd(nx.d*D-off)}.`));
  const uv=at('uv_index'),um=Math.max(...h.time.map((t,k)=>dayNo(t)==d0?h.uv_index?.[k]??0:0));if(ok(uv))T.push(tile('UV index',N0(uv),um<.5?'Hardly any today.':`Up to ${N0(um)} today, ${word3(um,[[3,'low'],[6,'moderate'],[8,'high'],[11,'very high'],[99,'extreme']])}.`,bar(uv/11*100,'#58c26b,#f4d63a,#f08a2c,#dc3a34,#8f3aa6')));
  const ai=AIR?AIR.time.findIndex(t=>t>nowS())-1:-1,aq=ai>=0?AIR.european_aqi?.[ai]:null;if(ok(aq))T.push(tile('Air quality',N0(aq),`${word3(aq,[[20,'Good'],[40,'Fair'],[60,'Moderate'],[80,'Poor'],[100,'Very poor'],[1e9,'Extremely poor']])}. PM2.5 ${N0(AIR.pm2_5[ai])} µg/m³.`,bar(aq,'#4fd0b5,#7bcf6a,#f3e06b,#f19a4b,#d9485c,#7d2f86')));
- if(rise&&set){const tn=nowS(),up=tn<rise?[rise,'Sunrise','Sunset '+hm(set)]:tn<set?[set,'Sunset','Sunrise '+hm(dd.sunrise[1]||rise)]:[dd.sunrise[1],'Sunrise','Sunset '+hm(dd.sunset[1]||set)],f=(L(tn).getUTCHours()+L(tn).getUTCMinutes()/60)/24,ns=((rise+set)/2+off)%D/D,Y=q=>38-28*Math.cos((q-ns)*2*Math.PI),yr=Y(((rise+off)%D)/D);if(up[0])T.push(tile(up[1],hm(up[0]),up[2],`<svg class="arc" viewBox="0 0 140 76"><path d="M${Array.from({length:49},(_,k)=>`${(k/48*140).toFixed(1)} ${Y(k/48).toFixed(1)}`).join('L')}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M0 ${yr}H140" stroke="#fff" stroke-opacity=".5"/><circle cx="${f*140}" cy="${Y(f)}" r="6" fill="${day?'#ffd34d':'#b9c8e6'}"/></svg>`))}
+ if(rise&&set){const tn=nowS(),up=tn<rise?[rise,'Sunrise','Sunset '+hm(set)]:tn<set?[set,'Sunset','Sunrise '+hm(dd.sunrise[1]||rise)]:[dd.sunrise[1],'Sunrise','Sunset '+hm(dd.sunset[1]||set)],f=(L(tn).getUTCHours()+L(tn).getUTCMinutes()/60)/24,ns=((rise+set)/2+off)%D/D,Y=q=>38-28*Math.cos((q-ns)*2*Math.PI),yr=Y(((rise+off)%D)/D);if(up[0])T.push(tile(up[1],hm(up[0]),up[2],`<svg class="arc" viewBox="0 0 140 76"><path d="M${Array.from({length:49},(_,k)=>`${(k/48*140).toFixed(1)} ${Y(k/48).toFixed(1)}`).join('L')}" fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="3"/><path d="M0 ${yr}H140" stroke="currentColor" stroke-opacity=".5"/><circle cx="${f*140}" cy="${Y(f)}" r="6" fill="${day?'#f5b700':'var(--moon)'}"/></svg>`))}
  const hu=c?.relative_humidity_2m??at('relative_humidity_2m'),dw=at('dew_point_2m');if(ok(hu))T.push(tile('Humidity',N0(hu)+'<small>%</small>',ok(dw)?`Dew point ${T0(dw)}.`:''));
  const vi=at('visibility');if(ok(vi))T.push(tile('Visibility',(vi>=1e4?N0(vi/1000):K1(vi))+'<small> km</small>',word3(vi,[[1000,'Fog.'],[4000,'Misty.'],[1e4,'A bit hazy.'],[1e9,'Clear view.']])));
  const pr=c?.pressure_msl??at('pressure_msl'),p3=h.pressure_msl?.[i+3],dp=ok(p3)&&ok(at('pressure_msl'))?p3-at('pressure_msl'):0;if(ok(pr))T.push(tile('Pressure',N0(pr)+'<small> hPa</small>',Math.abs(dp)<.7?'Steady.':`${dp>0?'Rising':'Falling'}, ${Math.abs(dp).toFixed(1)} hPa in 3 h.`));
- const ph=dd.moon_phase?.[0];if(ok(ph)){const lit=(1-Math.cos(ph*2*Math.PI))/2,q=Math.cos(ph*2*Math.PI)*26,wax=ph<.5;T.push(tile(['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'][Math.round(ph*8)%8],'',`${Math.round(lit*100)}% lit`,`<svg class="moon" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="#ffffff26"/><path d="M30 4A26 26 0 0 ${wax?1:0} 30 56A${Math.abs(q).toFixed(1)} 26 0 0 ${(q>0)==wax?0:1} 30 4z" fill="#eef1f6"/></svg>`))}
+ const ph=dd.moon_phase?.[0];if(ok(ph)){const lit=(1-Math.cos(ph*2*Math.PI))/2,q=Math.cos(ph*2*Math.PI)*26,wax=ph<.5;T.push(tile(['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'][Math.round(ph*8)%8],'',`${Math.round(lit*100)}% lit`,`<svg class="moon" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="var(--m0)"/><path d="M30 4A26 26 0 0 ${wax?1:0} 30 56A${Math.abs(q).toFixed(1)} 26 0 0 ${(q>0)==wax?0:1} 30 4z" fill="var(--m1)"/></svg>`))}
  const vd=cs?verdict(cs):null,mx=cs?Math.max(2,...cs.map(x=>x.r||0)):1;
  el.innerHTML=`<div class="hero"><h1>${esc(S.spot.name)}</h1><p class="ht">${ok(temp)?T0(temp):'–'}</p><p class="hc">${CODE[code]||''}</p><p>${st.max!=null?`H ${T0(st.max)}&ensp;L ${T0(st.min)}`:''}</p>${dots}</div>
  <div class="hg">
@@ -673,8 +681,8 @@ function paintSky(a,b,kind,day,heavy){$('#sky').style.background=`linear-gradien
 /* the radar around the spot at this minute, with distance rings instead of a map */
 function miniRadar(){
  const c=$('#mini'),x=c.getContext('2d'),W=c.width,Hh=c.height;paintNow(nowS(),WET);const km=NC.km*2*NN/CN,sw=300/km,sh=sw*Hh/W;
- x.fillStyle='#0b1a2a66';x.fillRect(0,0,W,Hh);x.imageSmoothingEnabled=true;x.drawImage(ncv,CN/2-sw/2,CN/2-sh/2,sw,sh,0,0,W,Hh);const k=W/300;
- x.strokeStyle='#ffffff66';x.lineWidth=2;x.fillStyle='#fff';x.font='500 24px Rubik,sans-serif';x.shadowColor='#000a';x.shadowBlur=6;for(const r of[25,75,125]){x.beginPath();x.arc(W/2,Hh/2,r*k,0,7);x.stroke();if(r<130)x.fillText(r+' km',W/2+r*k*(r<30?1:.9)+6,Hh/2+(r<30?8:-r*k*.36))}
+ const dk=isDark(),ink=dk?'#fff':'#10243a';x.fillStyle=dk?'#0b1a2a66':'#ffffffb0';x.fillRect(0,0,W,Hh);x.imageSmoothingEnabled=true;x.drawImage(ncv,CN/2-sw/2,CN/2-sh/2,sw,sh,0,0,W,Hh);const k=W/300;
+ x.strokeStyle=dk?'#ffffff66':'#10243a55';x.lineWidth=2;x.fillStyle=ink;x.font='500 24px Rubik,sans-serif';x.shadowColor=dk?'#000a':'#fff';x.shadowBlur=6;for(const r of[25,75,125]){x.beginPath();x.arc(W/2,Hh/2,r*k,0,7);x.stroke();if(r<130)x.fillText(r+' km',W/2+r*k*(r<30?1:.9)+6,Hh/2+(r<30?8:-r*k*.36))}
  x.beginPath();x.arc(W/2,Hh/2,9,0,7);x.fillStyle='#fff';x.fill();x.beginPath();x.arc(W/2,Hh/2,6,0,7);x.fillStyle='#0c66d0';x.fill();x.shadowBlur=0}
 $('#hm').addEventListener('click',e=>{const b=e.target.closest('[data-go],[data-day],[data-pg]');if(!b)return;if(b.dataset.go)openTab(b.dataset.go);else if(b.dataset.pg){const p=pages()[+b.dataset.pg];if(!same(p,S.spot))setSpot(p)}else{openTab('fc');const th=$(`#tsc th[data-d="${b.dataset.day}"]`);if(th)$('#tsc').scrollLeft=th.offsetLeft;$('.tbl').scrollIntoView({block:'center'})}});
 {let x0,y0,on=false;const el=$('#hm');el.addEventListener('touchstart',e=>{on=!e.target.closest('.x');x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
@@ -686,7 +694,7 @@ $('#tabs').innerHTML=TABS.map(([k,n,p])=>`<button data-t="${k}"><svg viewBox="0 
 function openTab(k){
  S.tab=k;document.body.dataset.tab=k;for(const[t]of TABS)$('#'+t).hidden=t!=k;$('#credit').hidden=k=='map';$$('#tabs button').forEach(b=>b.dataset.t==k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  if(k!='map')stop();scrollTo(0,0);
- if(k=='home')home();else{skyStop();document.querySelector('meta[name=theme-color]').content='#223d4d'}if(k=='fc'&&F)meteogram();if(k=='map'){openMap();if(mapReady&&frames[fi]?.k=='n')show(fi)}if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd()}
+ if(k=='home')home();else{skyStop();barColor()}if(k=='fc'&&F)meteogram();if(k=='map'){openMap();if(mapReady&&frames[fi]?.k=='n')show(fi)}if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd()}
 function setSpot(s){S.spot=s;store.set('spot',s);load()}
 function setModel(m){if(m==S.model)return;S.model=m;SND=null;loadFc()}
 function places(l,t){$('#res').innerHTML=(l===S.favs?'<li><button class="go" data-gps>Use my location</button></li>':'')+l.map((p,i)=>`<li><button class="go" data-i="${i}">${esc(p.name)}<small>${esc(p.sub)}</small></button></li>`).join('')+(t?`<li><p class="mute" style="padding:12px 0">${t}</p></li>`:'');$('#res').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('gps'in b.dataset)return gps(b);$('#dsearch').close();setSpot(l[+b.dataset.i])}}
@@ -694,10 +702,10 @@ function gps(b){b.textContent='Finding you…';if(!navigator.geolocation)return 
 let qt;$('#q').oninput=e=>{clearTimeout(qt);const q=e.target.value.trim();if(q.length<2)return places(S.favs,S.favs.length?'':'Spots you star appear here.');qt=setTimeout(async()=>{try{const j=await get('geo',{name:q,count:10,language:'en'});if($('#q').value.trim()!=q)return;const r=(j.results||[]).map(x=>({name:x.name,sub:[x.admin1,x.country].filter(Boolean).join(', '),lat:x.latitude,lon:x.longitude}));places(r,r.length?'':'No place found with that name.')}catch(e){places([],esc(e.message))}},250)};
 $('#spot').onclick=()=>{$('#q').value='';places(S.favs,S.favs.length?'':'Spots you star appear here.');$('#dsearch').showModal();$('#q').focus()};
 $('#star').onclick=()=>{S.favs=S.favs.some(f=>same(f,S.spot))?S.favs.filter(f=>!same(f,S.spot)):[...S.favs,S.spot];store.set('favs',S.favs);head()};
-$('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#dset').showModal()};
+$('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=`<label for="u-theme">Appearance<select id="u-theme">${Object.entries({auto:'Same as phone',light:'Light',dark:'Dark'}).map(([v,x])=>`<option value="${v}"${theme()==v?' selected':''}>${x}</option>`).join('')}</select></label>`+Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#dset').showModal()};
 $('#mbk2').onclick=()=>{$('#dset').close();keyDialog()};
 $('#mbform').onsubmit=e=>{e.preventDefault();store.set('mbkey',$('#mbk').value.trim());store.set('mbc',{});$('#dkey').close();CMP=null;if(mbKey()){S.model='';setModel('meteoblue')}else if(S.model=='meteoblue')setModel('mix')};
-$('#units').onchange=e=>{S.u[e.target.id.slice(2)]=e.target.value;store.set('u',S.u);load()};
+$('#units').onchange=e=>{if(e.target.id=='u-theme'){store.set('theme',e.target.value);return setTheme()}S.u[e.target.id.slice(2)]=e.target.value;store.set('u',S.u);load()};
 $$('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());$$('dialog').forEach(d=>d.onclick=e=>{if(e.target==d)d.close()});
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)openTab(b.dataset.t)};
 const pick=(id,f)=>$(id).addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)f(b.dataset.v)});
@@ -742,4 +750,8 @@ function demo(host,q){
 let ask=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('#install').hidden=false});addEventListener('appinstalled',()=>$('#install').hidden=true);
 $('#install').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('#install').hidden=true};
 
-openTab('home');load();
+/* the widget opens the app at its own place: #at=lat,lon,name. A saved spot close by wins, and the last spot is kept for the next normal start */
+function atHash(){const m=location.hash.match(/^#at=(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?),([^,]{1,60})$/);if(!m)return false;let name;try{name=decodeURIComponent(m[3])}catch{name='Your spot'}const lat=+m[1],lon=+m[2];history.replaceState(null,'',location.pathname+location.search);if(Math.abs(lat)>90||Math.abs(lon)>180)return false;
+ S.spot=[S.spot,...S.favs].find(p=>Math.abs(p.lat-lat)<.04&&Math.abs(p.lon-lon)<.06)||{name,sub:'',lat,lon};return true}
+addEventListener('hashchange',()=>{const old=S.spot;if(atHash()){$$('dialog[open]').forEach(d=>d.close());openTab('home');scrollTo(0,0);if(!same(old,S.spot))load()}});
+atHash();openTab('home');load();

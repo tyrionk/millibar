@@ -15,3 +15,7 @@ Minute cast: `nowcastCore` in `app.js` tracks echoes over the last six RainViewe
 Best match (`mix`): rain, temperature and cloud come from KNMI HARMONIE NL for its first 60 hours (Netherlands and surroundings), then from ECMWF AIFS. Wind and the rest come from HARMONIE, then Open-Meteo's automatic blend. Smooth quantities cross over during 6 hours. See `blend` in `app.js`.
 
 meteoblue: each person enters their own free key in the app. It is stored only in that browser (`mb.mbkey`). Never put a key in this repository.
+
+Light and dark: follows the phone, or the choice under settings (`mb.theme`). `skyOf` holds the sky colours of both.
+
+`#at=lat,lon,name` opens the app at a place without saving it. The home screen widget uses it.
