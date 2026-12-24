@@ -493,7 +493,7 @@ async function openMap(){
  mapSet={...om.defaultOmProtocolSettings,colorScales:{...om.defaultOmProtocolSettings.colorScales,precipitation:sc}};
  ml.addProtocol('om',(p,a)=>om.omProtocol(p,a,mapSet));
  const dark=getComputedStyle(document.body).backgroundColor.match(/\d+/g).slice(0,3).reduce((a,b)=>a+ +b,0)<380;
- map=new ml.Map({container:'gl',style:store.get('style','https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron')),center:[S.spot.lon,S.spot.lat],zoom:6.200,maxZoom:11,attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});
+ try{map=new ml.Map({container:'gl',style:store.get('style','https://tiles.openfreemap.org/styles/'+(dark?'dark':'positron')),center:[S.spot.lon,S.spot.lat],zoom:6.200,maxZoom:11,attributionControl:{compact:true},dragRotate:false,pitchWithRotate:false});}catch(e){console.warn(e);map=null;ftxt('This browser cannot draw the map','It needs WebGL, which is switched off or missing here');return}
  map.touchZoomRotate.disableRotation();map.addControl(new ml.NavigationControl({showCompass:false}),'bottom-right');
  map.on('error',e=>console.warn('map',e.error?.message||e));
  map.on('load',()=>{mapReady=true;firstSym=map.getStyle().layers.find(l=>l.type=='symbol')?.id;loadFrames()});
