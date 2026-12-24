@@ -55,7 +55,7 @@ const POOL=ENS.slice(0,8).map(e=>e[0]);
 /* ---------- state ---------- */
 const S={spot:store.get('spot',{name:'Utrecht',sub:'The Netherlands',lat:52.0908,lon:5.1222}),favs:store.get('favs',[]),model:store.get('model','best_match'),step:store.get('step',3),prof:store.get('prof','main'),mr:store.get('mr',3),tab:'fc',cm:'rain',cv:'d',ens:store.get('ens','ecmwf_ifs025_ensemble'),u:{t:'c',w:'kmh',p:'mm',...store.get('u',{})},demo:false};
 if(!M[S.model])S.model='best_match';
-let off=0,F=null,AIR=null,SEA=null,CMP=null,ENSD=null,SND=null,SINGLE=null,gen=0;
+let off=-new Date().getTimezoneOffset()*60,F=null,AIR=null,SEA=null,CMP=null,ENSD=null,SND=null,SINGLE=null,gen=0;
 
 /* ---------- units and time ---------- */
 const nowS=()=>Date.now()/1000;
@@ -136,7 +136,7 @@ async function load(quiet){
  const g=++gen;if(!quiet){NC=M15=F=AIR=SEA=null;$('#cast').innerHTML='';$('#now').innerHTML='<div class="d" style="grid-column:1/-1;padding:20px 0">Fetching the forecast…</div>'}loadNow(g);CMP=ENSD=SND=SINGLE=null;head();
  get('fc',{...base(),current:'temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl',minutely_15:'precipitation',forecast_minutely_15:24,forecast_days:1}).then(j=>{if(g==gen){off=j.utc_offset_seconds;renderNow(j)}}).catch(e=>{if(g==gen&&!quiet)$('#now').innerHTML=''});
  const fc=loadFc(g);
- get('air',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:5,hourly:'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen'}).then(j=>{if(g==gen){AIR=j.hourly;if(F)table()}}).catch(()=>{});
+ get('air',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:5,hourly:'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen'}).then(j=>{if(g==gen){AIR=j.hourly;if(F)table();else{off=j.utc_offset_seconds;renderCast()}}}).catch(()=>{});
  get('sea',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:7,hourly:'wave_height,wave_period,wave_direction,sea_surface_temperature'}).then(j=>{if(g==gen&&j.hourly.wave_height?.some(ok)){SEA=j.hourly;if(F){profs();table()}}}).catch(()=>{});
  if(S.tab!='fc')openTab(S.tab);if(map)spotOnMap();await fc}
 async function loadFc(g=gen){
