@@ -11,3 +11,7 @@ Data: Open-Meteo (free for non-commercial use, about 10,000 calls a day), RainVi
 DWD ICON models have no rain map because DWD's native triangular grid is not supported by `@openmeteo/weather-map-layer` 0.3.3.
 
 Minute cast: `nowcastCore` in `app.js` tracks echoes over the last six RainViewer scans and moves the newest one along that motion. It assumes showers keep their size and direction, so new showers forming on the spot are missed.
+
+Best match (`mix`): rain, temperature and cloud come from KNMI HARMONIE NL for its first 60 hours (Netherlands and surroundings), then from ECMWF AIFS. Wind and the rest come from HARMONIE, then Open-Meteo's automatic blend. Smooth quantities cross over during 6 hours. See `blend` in `app.js`.
+
+meteoblue: each person enters their own free key in the app. It is stored only in that browser (`mb.mbkey`). Never put a key in this repository.

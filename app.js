@@ -6,7 +6,9 @@ const H=3600,D=86400;
 
 /* ---------- models: id, name, service, grid, region, map domain ---------- */
 const MODELS=[
-['best_match','Best match','blend picked for this spot','1–25 km','g'],
+['mix','Best match','the strongest model for each part of the forecast','2–25 km','g'],
+['meteoblue','meteoblue','meteoblue mLM, Switzerland','many models, learned','g'],
+['best_match','Open-Meteo blend','automatic mix','1–25 km','g'],
 ['ecmwf_ifs','ECMWF IFS','ECMWF, Europe','9 km','g','ecmwf_ifs'],
 ['ecmwf_ifs025','ECMWF IFS 0.25°','ECMWF, Europe','25 km','g'],
 ['ncep_gfs_global','GFS','NOAA, USA','13–25 km','g','ncep_gfs013'],
@@ -46,15 +48,15 @@ const MODELS=[
 ['cmc_gem_hrdps_west','HRDPS West','ECCC, Canada','1 km','na','cmc_gem_hrdps_west'],
 ['jma_msm','MSM','JMA, Japan','5 km','as','jma_msm'],
 ].map(([id,name,org,res,reg,map])=>({id,name,org,res,reg,map}));
-const M=Object.fromEntries(MODELS.map(m=>[m.id,m]));
+const M=Object.fromEntries(MODELS.map(m=>[m.id,m])),BLEND=['mix','best_match'],NMOD=MODELS.length-BLEND.length;
 const REG={g:'Global',ai:'AI models',eu:'Europe, high resolution',na:'North America',as:'East Asia'};
 const inReg=(r,a,o)=>r=='g'||r=='ai'||(r=='eu'&&a>29&&a<73&&o>-26&&o<46)||(r=='na'&&a>4&&a<84&&o>-170&&o<-40)||(r=='as'&&a>21&&a<49&&o>119&&o<151);
 const ENS=[['ecmwf_ifs025_ensemble','ECMWF IFS'],['ecmwf_aifs025_ensemble','ECMWF AIFS (AI)'],['ncep_gefs_seamless','GEFS'],['dwd_icon_seamless_eps','ICON-EPS'],['google_weathernext2_ensemble','WeatherNext 2 (AI)'],['ncep_aigefs025','AIGEFS (AI)'],['gem_global_ensemble','GEM'],['ukmo_global_ensemble_20km','MOGREPS-G'],['dwd_icon_d2_eps','ICON-D2 EPS',[43,59,-4,21]],['ukmo_uk_ensemble_2km','MOGREPS-UK',[48,60,-12,6]],['meteoswiss_icon_ch2_ensemble','ICON-CH2 EPS',[42,50,0,18]]];
 const POOL=ENS.slice(0,8).map(e=>e[0]);
 
 /* ---------- state ---------- */
-const S={spot:store.get('spot',{name:'Utrecht',sub:'The Netherlands',lat:52.0908,lon:5.1222}),favs:store.get('favs',[]),model:store.get('model','best_match'),step:1,prof:store.get('prof','main'),mr:store.get('mr',3),tab:'fc',cm:'rain',cv:'d',ens:store.get('ens','ecmwf_ifs025_ensemble'),u:{t:'c',w:'kmh',p:'mm',...store.get('u',{})},demo:false};
-if(!M[S.model])S.model='best_match';
+const S={spot:store.get('spot',{name:'Utrecht',sub:'The Netherlands',lat:52.0908,lon:5.1222}),favs:store.get('favs',[]),model:'mix',step:1,prof:store.get('prof','main'),mr:store.get('mr',3),tab:'home',cm:'rain',cv:'d',ens:store.get('ens','ecmwf_ifs025_ensemble'),u:{t:'c',w:'kmh',p:'mm',...store.get('u',{})},demo:false};
+if(!M[S.model])S.model='mix';
 let off=-new Date().getTimezoneOffset()*60,F=null,AIR=null,SEA=null,CMP=null,ENSD=null,SND=null,SINGLE=null,gen=0;
 
 /* ---------- units and time ---------- */
@@ -133,21 +135,58 @@ function fail(e){
  else msg(`<p>${esc(e.message)}</p><button class="btn" id="retry">Try again</button>`)}
 
 async function load(quiet){
- const g=++gen;if(!quiet){NC=M15=F=AIR=SEA=null;$('#cast').innerHTML='';$('#now').innerHTML='<div class="d" style="grid-column:1/-1;padding:20px 0">Fetching the forecast…</div>'}loadNow(g);CMP=ENSD=SND=SINGLE=null;head();
+ const g=++gen;if(!quiet){NC=M15=F=AIR=SEA=NOWC=null;$('#cast').innerHTML='';$('#now').innerHTML='<div class="d" style="grid-column:1/-1;padding:20px 0">Fetching the forecast…</div>'}loadNow(g);CMP=ENSD=SND=SINGLE=null;head();
  get('fc',{...base(),current:'temperature_2m,apparent_temperature,weather_code,is_day,relative_humidity_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,pressure_msl',minutely_15:'precipitation',forecast_minutely_15:24,forecast_days:1}).then(j=>{if(g==gen){off=j.utc_offset_seconds;renderNow(j)}}).catch(e=>{if(g==gen&&!quiet)$('#now').innerHTML=''});
  const fc=loadFc(g);
- get('air',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:5,hourly:'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen'}).then(j=>{if(g==gen){AIR=j.hourly;if(F)table();else{off=j.utc_offset_seconds;renderCast()}}}).catch(()=>{});
+ get('air',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:5,hourly:'european_aqi,pm2_5,pm10,nitrogen_dioxide,ozone,alder_pollen,birch_pollen,grass_pollen,mugwort_pollen,olive_pollen,ragweed_pollen'}).then(j=>{if(g==gen){AIR=j.hourly;home();if(F)table();else{off=j.utc_offset_seconds;renderCast()}}}).catch(()=>{});
  get('sea',{...loc(),timezone:'auto',timeformat:'unixtime',forecast_days:7,hourly:'wave_height,wave_period,wave_direction,sea_surface_temperature'}).then(j=>{if(g==gen&&j.hourly.wave_height?.some(ok)){SEA=j.hourly;if(F){profs();table()}}}).catch(()=>{});
- if(S.tab!='fc')openTab(S.tab);if(map)spotOnMap();await fc}
+ if(!['fc','home'].includes(S.tab))openTab(S.tab);if(map)spotOnMap();await fc}
 async function loadFc(g=gen){
  const m=S.model;$('#minfo').textContent='';chips();
- try{const j=await get('fc',{...base(),forecast_days:14,models:m,hourly:HV,daily:'sunrise,sunset,moonrise,moonset,moon_phase'});
+ try{const j=await oneModel(m);
   if(g!=gen||m!=S.model)return;
   if(!j.hourly?.temperature_2m?.some(ok)&&!j.hourly?.precipitation?.some(ok))throw new Error('No data is available for this location');
   off=j.utc_offset_seconds;F=j;msg(S.demo?'<p><b>Made-up data.</b> Nothing on screen is a real forecast.</p><button class="btn" id="retry">Go live</button>':'');
   if(!S.demo)store.set('last',{k:S.spot.lat+','+S.spot.lon,t:nowS(),f:j});renderFc()
  }catch(e){if(g!=gen||m!=S.model)return;
-  if(/No data/i.test(e.message)&&m!='best_match'){S.model='best_match';store.set('model',S.model);await loadFc(g);msg(`<p>${esc(M[m].name)} does not cover ${esc(S.spot.name)}, so you are seeing the best match.</p>`)}else fail(e)}}
+  if(m=='meteoblue'){S.model='mix';await loadFc(g);if(e.key)keyDialog();else msg(`<p>${esc(e.message)}</p><button class="btn q" id="mbset">meteoblue key</button>`);return}
+  if(/No data/i.test(e.message)&&m!='mix'){S.model='mix';await loadFc(g);msg(`<p>${esc(M[m].name)} does not cover ${esc(S.spot.name)}, so you are seeing the best match.</p>`)}else fail(e)}}
+
+/* ---------- the default forecast: best model per part, and meteoblue ---------- */
+const DV='sunrise,sunset,moonrise,moonset,moon_phase',AIFS='ecmwf_aifs025_single',KNMI='knmi_harmonie_arome_netherlands';
+const inNL=()=>S.spot.lat>49.2&&S.spot.lat<55.8&&S.spot.lon>.2&&S.spot.lon<11.1;
+const covers=id=>id==KNMI?inNL():inReg(M[id].reg,S.spot.lat,S.spot.lon);
+const FAM_A=['temperature_2m','apparent_temperature','dew_point_2m','relative_humidity_2m','wet_bulb_temperature_2m','cloud_cover','cloud_cover_low','cloud_cover_mid','cloud_cover_high'],SOFT=[...FAM_A,'wind_speed_10m','wind_gusts_10m','wind_speed_120m','pressure_msl'];
+/* Rain, temperature and cloud: short-range model first, then ECMWF AIFS. The rest: short-range model, then the blend.
+   Smooth quantities cross over during the last 6 hours of the short-range model, so there is no jump. */
+function blend(time,at,short,vars){
+ const K=short?at('precipitation',short):null,T=short?at('temperature_2m',short):null;let end=0;if(K&&T){const stop=nowS()+60*H;for(let i=0;i<time.length;i++)if(time[i]<=stop&&ok(T[i])&&(ok(K[i])||i==0))end=i+1;else if(end)break}
+ const ap=at('precipitation',AIFS),bp=at('precipitation','best_match'),src=time.map((_,i)=>i<end?0:ok(ap?.[i])?1:ok(bp?.[i])?2:3),out={};
+ for(const v of vars){const k=short?at(v,short):null,a=at(v,AIFS),b=at(v,'best_match'),long=FAM_A.includes(v)?i=>ok(a?.[i])?a[i]:b?.[i]??null:i=>b?.[i]??null;
+  if(v=='precipitation'||v=='rain'||v=='showers'||v=='snowfall'||v=='weather_code')out[v]=time.map((_,i)=>[k,a,b][src[i]]?.[i]??null);
+  else out[v]=time.map((_,i)=>{const y=long(i);if(i>=end||!ok(k?.[i]))return y;const w=Math.min(1,(end-i)/7);return SOFT.includes(v)&&w<1&&ok(y)?k[i]*w+y*(1-w):k[i]})}
+ if(out.weather_code)out.weather_code=out.weather_code.map((c,i)=>{if(ok(c))return c;const p=out.precipitation?.[i],q=out.cloud_cover?.[i],t=out.temperature_2m?.[i];return p>=.1?(t<.5?(p>1.5?75:p>.5?73:71):p>2.5?65:p>.8?63:61):ok(q)?(q>85?3:q>45?2:q>15?1:0):null});
+ return{hourly:{time,...out},end:end>1?time[end-1]:0}}
+async function oneModel(m){
+ if(m=='meteoblue'&&!S.demo){const[h,j]=await Promise.all([mbGet(),get('fc',{...base(),forecast_days:14,daily:DV,models:'best_match'})]);return{utc_offset_seconds:j.utc_offset_seconds,daily:j.daily,hourly:h}}
+ if(m!='mix')return get('fc',{...base(),forecast_days:14,models:m,hourly:HV,daily:DV});
+ const short=inNL()?KNMI:null,ms=[...(short?[short]:[]),AIFS,'best_match'],j=await get('fc',{...base(),forecast_days:14,models:ms.join(),hourly:HV,daily:DV});off=j.utc_offset_seconds;
+ const b=blend(j.hourly.time,(v,x)=>col(j.hourly,v,x,ms.length),short,HV.split(',')),d={time:j.daily.time};for(const v of DV.split(','))d[v]=j.daily[v+'_best_match']??j.daily[v]??j.daily[v+'_'+AIFS];
+ return{utc_offset_seconds:j.utc_offset_seconds,hourly:b.hourly,daily:d,note:b.end?`Best match: ${M[short].name} until ${wd(b.end)} ${hm(b.end)}, then ECMWF AIFS for rain, temperature and cloud and the Open-Meteo blend for the rest.`:`Best match: ECMWF AIFS for rain, temperature and cloud, the Open-Meteo blend for the rest.`}}
+/* meteoblue: needs the person's own free key, kept only in this browser. A call costs 8,000 of 10 million credits, so answers are reused for 8 hours. */
+const mbKey=()=>store.get('mbkey',''),PICTO=[0,0,0,0,1,1,1,2,2,2,2,2,2,1,1,1,45,45,45,3,3,3,3,63,73,65,75,95,95,95,95,80,85,61,71,73];
+const mbLink=()=>`https://www.meteoblue.com/en/weather/week/${Math.abs(S.spot.lat).toFixed(3)}${S.spot.lat<0?'S':'N'}${Math.abs(S.spot.lon).toFixed(3)}${S.spot.lon<0?'W':'E'}`;
+async function mbGet(){
+ const key=mbKey();if(!key)throw Object.assign(new Error('meteoblue needs your own key.'),{key:1});
+ const k=S.spot.lat.toFixed(2)+','+S.spot.lon.toFixed(2),all=store.get('mbc',{}),c=all[k];if(c&&nowS()-c.t<8*H)return c.h;
+ try{let r;try{r=await fetch('https://my.meteoblue.com/packages/basic-1h?'+new URLSearchParams({lat:S.spot.lat,lon:S.spot.lon,format:'json',timeformat:'timestamp_utc',temperature:'C',windspeed:'ms-1',precipitationamount:'mm',winddirection:'degree',apikey:key}))}catch{throw new Error('meteoblue could not be reached.')}
+  const j=await r.json().catch(()=>({}));if(!r.ok||j.error||!j.data_1h)throw new Error('meteoblue: '+(j.error_message||`no forecast (${r.status})`));
+  const d=j.data_1h,o=(j.metadata?.utc_timeoffset||0)*H,time=d.time.map(t=>typeof t=='number'?(t>1e11?t/1000:t):Date.parse(t.replace(' ','T')+'Z')/1000-o);
+  const h={time,temperature_2m:d.temperature,apparent_temperature:d.felttemperature,relative_humidity_2m:d.relativehumidity,precipitation:d.precipitation,precipitation_probability:d.precipitation_probability,snowfall:d.precipitation?.map((p,i)=>ok(p)?p*(d.snowfraction?.[i]||0)*.7:null),weather_code:d.pictocode?.map(p=>PICTO[p]??null),is_day:d.isdaylight,pressure_msl:d.sealevelpressure,wind_speed_10m:d.windspeed,wind_direction_10m:d.winddirection,uv_index:d.uvindex,dew_point_2m:d.temperature?.map((t,i)=>ok(t)&&ok(d.relativehumidity?.[i])?dewOf(t,d.relativehumidity[i]):null)};
+  all[k]={t:nowS(),h};for(const x of Object.keys(all))if(nowS()-all[x].t>2*D)delete all[x];store.set('mbc',all);return h
+ }catch(e){if(c)return c.h;throw e}}
+const onTime=(h,time)=>{const ix=new Map(h.time.map((t,i)=>[t,i])),o={time};for(const v in h)if(v!='time'&&h[v])o[v]=time.map(t=>h[v][ix.get(t)]??null);return o};
+function keyDialog(){$('#mbk').value=mbKey();$('#dkey').showModal()}
 
 /* ---------- header ---------- */
 function head(){$('#sname').textContent=S.spot.name;const f=S.favs.some(x=>x.lat==S.spot.lat&&x.lon==S.spot.lon);$('#star').classList.toggle('on',f);$('#star svg').setAttribute('fill',f?'currentColor':'none');$('#star').setAttribute('aria-label',f?'Remove from saved spots':'Save this spot')}
@@ -157,7 +196,7 @@ function rainText(t,p){
  if(i0==0){const e=wet.indexOf(false);return e<0?`Rain on and off past ${end}`:`Rain now, a dry spell from about ${hm(t[e]-900)}`}
  return`Rain from about ${hm(t[i0]-900)}`}
 function renderNow(j){
- const c=j.current;M15=j.minutely_15?.time?.length?j.minutely_15:null;
+ const c=j.current;NOWC=c;home();M15=j.minutely_15?.time?.length?j.minutely_15:null;
  $('#now').innerHTML=`<div class="t">${ok(c.temperature_2m)?T0(c.temperature_2m):'–'}${icon(c.weather_code,c.is_day)}</div><div class="d"><b>${CODE[c.weather_code]||''}</b><br>${ok(c.apparent_temperature)?'Feels like '+T0(c.apparent_temperature):''}<br>${card(c.wind_direction_10m)} ${W0(c.wind_speed_10m)}, gusts ${W0(c.wind_gusts_10m)} ${wu()}</div>`;renderCast()}
 
 /* ---------- rain in the next minutes: radar extrapolation ---------- */
@@ -211,7 +250,7 @@ async function scan(url){
   const key=p[i]<<16|p[i+1]<<8|p[i+2];let v=seenCol.get(key);if(v===undefined){let bd=1e9;for(const t of TAB){const d=(t[0]-p[i])**2+(t[1]-p[i+1])**2+(t[2]-p[i+2])**2;if(d<bd){bd=d;v=t[3]+128*t[4]}}seenCol.set(key,v)}o[k]=v}
  return o}
 const mercY=la=>(1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2,unY=y=>Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI;
-let NC=null,NCP=Promise.resolve(null),castView='h',M15=null;
+let NC=null,NCP=Promise.resolve(null),castView='h',M15=null,NOWC=null;
 function track(fr,tm){
  const src=`${ncVel};${ncBack};${nowcastCore};onmessage=e=>{const r=nowcastCore(e.data.fr,e.data.tm,e.data.N);postMessage(r)}`;
  return new Promise(ok=>{const here=()=>setTimeout(()=>ok(nowcastCore(fr,tm,NN)),20);try{const w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));w.onmessage=e=>{w.terminate();ok(e.data)};w.onerror=()=>{w.terminate();here()};w.postMessage({fr,tm,N:NN})}catch{here()}})}
@@ -229,7 +268,7 @@ function loadNow(g=gen){return NCP=(async()=>{
   let s=0,w=0;for(let y=200;y<312;y++)for(let x=200;x<312;x++){const v=sn[y*NN+x];if((v&127)>=WET){w++;if(v>127)s++}}
   NC={key:la+','+lo,rad,t:used.at(-1).time,F:r.F||{G:8,u:new Float32Array(64),v:new Float32Array(64),gu:0,gv:0},last:r.last,big,check:r.check,snow:w>20&&s/w>.5,snowAt:sn,covered,la,lo,km:40075*Math.cos(la*Math.PI/180)/(NN*2**NZ)};
  }catch(e){console.warn('nowcast',e);if(g!=gen)return null;NC=null}
- renderCast();return NC})()}
+ renderCast();home();return NC})()}
 /* rain at a radar pixel at time t: average rate close by, and the share of a widening circle that is wet */
 function castAt(x,y,t){
  const m=Math.max(0,(t-NC.t)/60),[X,Y]=ncBack(NC.F,NN,x,y,m),R=2+m*.12;let n=0,w=0,s=0,k=0,tr=0;
@@ -258,25 +297,37 @@ function renderCast(){
  el.innerHTML=top+(bars||ticks?`<div class="cbar"><div class="bars" role="img" aria-label="Rain over time">${bars}</div><div class="ticks">${ticks}</div></div>`:'')+(hasR?`<div class="crow"><div class="seg" id="cv"><button data-v="h" aria-pressed="${view=='h'}">Next hour</button><button data-v="l" aria-pressed="${view!='h'}">Next 5 hours</button></div><button class="lnk" id="tomap">See it on the map</button></div>`:'')+(foot?`<p class="cf">${foot}</p>`:'')}
 /* paint the map overlay for time t */
 const CN=768,ncv=document.createElement('canvas');ncv.width=ncv.height=CN;let pal=null;
-function paintNow(t){
+function paintNow(t,min=0){
  pal??=(()=>{const a=new Uint32Array(256),z=(c,al)=>(al<<24|c[2]<<16|c[1]<<8|c[0])>>>0;for(let d=8;d<75;d++){a[d]=d<15?z([206,192,135],Math.round(130+(d-8)*8)):z(rr(d),255);a[128+d]=d<10?z([191,255,255],200):z(rs(d),255)}return a})();
  const x=ncv.getContext('2d'),im=x.createImageData(CN,CN),o=new Uint32Array(im.data.buffer),m=Math.max(0,(t-NC.t)/60),B=32,g=CN/B+1,q=NN*2/CN,U=new Float32Array(g*g),V=new Float32Array(g*g);
  for(let j=0;j<g;j++)for(let i=0;i<g;i++){const a=(i*B-CN/2)*q+NN/2,b=(j*B-CN/2)*q+NN/2,[X,Y]=ncBack(NC.F,NN,a,b,m);U[j*g+i]=X-a;V[j*g+i]=Y-b}
  const sn=NC.snow?128:0;
  for(let j=0;j<CN;j++){const gj=j/B|0,fj=j/B-gj,b=(j-CN/2)*q+NN/2;for(let i=0;i<CN;i++){const gi=i/B|0,fi=i/B-gi,k=gj*g+gi,mix=Z=>(Z[k]*(1-fi)+Z[k+1]*fi)*(1-fj)+(Z[k+g]*(1-fi)+Z[k+g+1]*fi)*fj,X=Math.round((i-CN/2)*q+NN/2+mix(U)),Y=Math.round(b+mix(V));let v=0;
   if(X>=0&&Y>=0&&X<NN&&Y<NN)v=NC.last[Y*NN+X]+sn*(NC.last[Y*NN+X]>0);else if(NC.big){const bx=Math.round((X-NN/2)/2+NN/2),by=Math.round((Y-NN/2)/2+NN/2);if(bx>=0&&by>=0&&bx<NN&&by<NN)v=NC.big[by*NN+bx]}
-  o[j*CN+i]=pal[v]}}
+  o[j*CN+i]=(v&127)<min?0:pal[v]}}
  x.putImageData(im,0,0)}
 function ncCorners(){const W=NN*2**NZ,h=NN/W,x=NC.lo,y=mercY(NC.la),L=x-h*360,R=x+h*360,T=unY(y-h),B=unY(y+h);return[[L,T],[R,T],[R,B],[L,B]]}
-let castMin=0;setInterval(()=>{if(document.hidden)return;const m=Math.floor(nowS()/60);if(m!=castMin){castMin=m;if(NC)renderCast();if(!S.demo&&NC&&nowS()-NC.t>660&&m%2==0){const o=NC.t;loadNow().then(n=>{if(n&&n.t!=o&&S.tab=='map'&&map&&mapReady&&!playing)loadFrames()})}}},5000);
+let castMin=0;setInterval(()=>{if(document.hidden)return;const m=Math.floor(nowS()/60);if(m!=castMin){castMin=m;if(NC){renderCast();home()}if(!S.demo&&NC&&nowS()-NC.t>660&&m%2==0){const o=NC.t;loadNow().then(n=>{if(n&&n.t!=o&&S.tab=='map'&&map&&mapReady&&!playing)loadFrames()})}}},5000);
 
 /* ---------- forecast tab ---------- */
 const pressed=(el,items,cur)=>{el.innerHTML=items.map(([v,n])=>`<button data-v="${v}" aria-pressed="${v==cur}">${esc(n)}</button>`).join('');const a=el.querySelector('[aria-pressed=true]'),x=el.parentElement;if(a&&x.classList.contains('x'))x.scrollLeft=Math.max(0,a.offsetLeft-60)};
 const mark=(el,v)=>[...el.children].forEach(b=>b.setAttribute('aria-pressed',b.dataset.v==v));
+const ORDER0=['mix',KNMI,AIFS,'meteoblue','ecmwf_ifs','dwd_icon_d2','dmi_harmonie_arome_europe','meteofrance_arome_france','dwd_icon_eu','ncep_gfs_global','dwd_icon_global','ukmo_global_deterministic_10km','ncep_hrrr_conus','cmc_gem_hrdps','ncep_nbm_conus','jma_msm'];
+let order=store.get('order',ORDER0).filter(i=>M[i]);
 function chips(){
- const a=S.spot.lat,o=S.spot.lon,loc=inReg('eu',a,o)?(a>49&&a<56&&o>0&&o<11.300?['knmi_harmonie_arome_netherlands','dwd_icon_d2','dmi_harmonie_arome_europe']:['dwd_icon_d2','meteofrance_arome_france','dwd_icon_eu']):inReg('na',a,o)?['ncep_hrrr_conus','cmc_gem_hrdps','ncep_nbm_conus']:inReg('as',a,o)?['jma_msm']:[];
- const l=[...new Set(['best_match','ecmwf_ifs',...loc,'ecmwf_aifs025_single','ncep_gfs_global','dwd_icon_global','ukmo_global_deterministic_10km'])];if(!l.includes(S.model))l.splice(1,0,S.model);
- pressed($('#mchips'),[...l.map(i=>[i,M[i].name]),['+',`All ${MODELS.length} models`]],S.model)}
+ const l=order.filter(covers);if(!l.includes(S.model))l.unshift(S.model);
+ pressed($('#mchips'),[...l.map(i=>[i,M[i].name]),['+',`All ${NMOD} models`],['~','Change order']],S.model)}
+/* drag to reorder: the row follows the finger, its neighbours move when it passes them */
+function orderList(){
+ const row=(id,on)=>`<li data-id="${id}"><button class="grip" ${on?'':'hidden'} aria-label="Move ${esc(M[id].name)}, use arrow keys or drag"><svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 8h14M5 12h14M5 16h14"/></svg></button><span>${esc(M[id].name)}<small>${esc(M[id].org)}, ${M[id].res}${covers(id)?'':'. Not here'}</small></span><button class="pm" data-${on?'del':'add'}="${id}" aria-label="${on?'Hide':'Show'} ${esc(M[id].name)}">${on?'Hide':'Show'}</button></li>`;
+ $('#olist').innerHTML=order.map(i=>row(i,1)).join('');$('#orest').innerHTML=MODELS.filter(m=>!order.includes(m.id)).map(m=>row(m.id,0)).join('')}
+const saveOrder=()=>{order=[...$('#olist').children].map(l=>l.dataset.id);store.set('order',order);chips()};
+$('#olist').addEventListener('pointerdown',e=>{const g=e.target.closest('.grip');if(!g)return;e.preventDefault();const li=g.closest('li'),ul=$('#olist'),box=$('#dorder');let y0=e.clientY,y=y0,raf;li.classList.add('drag');g.setPointerCapture(e.pointerId);
+ const put=()=>{li.style.transform=`translateY(${y-y0}px)`;for(const sib of[li.previousElementSibling,li.nextElementSibling]){if(!sib)continue;const b=sib.getBoundingClientRect(),mid=b.top+b.height/2,up=sib==li.previousElementSibling,m=li.getBoundingClientRect(),c=m.top+m.height/2;if(up?c<mid:c>mid){ul.insertBefore(up?li:sib,up?sib:li);y0+=up?-b.height:b.height;li.style.transform=`translateY(${y-y0}px)`;break}}};
+ const roll=()=>{const b=box.getBoundingClientRect(),s=y<b.top+70?-7:y>b.bottom-70?7:0;if(s){const q=box.scrollTop;box.scrollTop+=s;y0-=box.scrollTop-q;put()}raf=requestAnimationFrame(roll)};roll();
+ const mv=v=>{y=v.clientY;put()},up=()=>{cancelAnimationFrame(raf);g.removeEventListener('pointermove',mv);li.classList.remove('drag');li.style.transform='';saveOrder()};g.addEventListener('pointermove',mv);g.addEventListener('pointerup',up,{once:true});g.addEventListener('pointercancel',up,{once:true})});
+$('#olist').addEventListener('keydown',e=>{const li=e.target.closest('.grip')?.closest('li');if(!li)return;const up=e.key=='ArrowUp',dn=e.key=='ArrowDown';if(!up&&!dn)return;e.preventDefault();const o=up?li.previousElementSibling:li.nextElementSibling;if(o){up?li.after(o):li.before(o);saveOrder();e.target.focus()}});
+$('#dorder').addEventListener('click',e=>{const d=e.target.dataset;if(d.del&&order.length>1)order=order.filter(i=>i!=d.del);else if(d.add)order=[...order,d.add];else if('reset'in d)order=[...ORDER0];else return;store.set('order',order);orderList();chips()});
 const at=(v,i)=>v?.[i];
 const agg={inst:(v,i,n)=>at(v,i+Math.floor(n/2)),max:(v,i,n)=>{const a=v?.slice(i+1,i+n+1).filter(ok);return a?.length?Math.max(...a):null},peak:(v,i,n)=>{const a=v?.slice(i,i+n).filter(ok);return a?.length?Math.max(...a):null},sum:(v,i,n)=>{const a=v?.slice(i+1,i+n+1);return a?.length&&a.every(ok)?a.reduce((x,y)=>x+y,0):null},mean:(v,i,n)=>{const a=v?.slice(i+1,i+n+1).filter(ok);return a?.length?a.reduce((x,y)=>x+y,0)/a.length:null}};
 const N0=v=>String(Math.round(v)),K1=v=>(v/1000).toFixed(1);
@@ -306,14 +357,15 @@ function table(){
  const keep=$('#tsc').scrollLeft;
  $('#lab').innerHTML='<div class="h0"></div><div class="h1"></div>'+has.map(([k,r])=>{const u=typeof r[1]=='function'?r[1]():r[1];return`<div class="${k=='icon'?'hi':''}">${r[0]}${u?`<small>${u}</small>`:''}</div>`}).join('');
  $('#tsc').innerHTML=`<table><thead><tr class="dh">${dh}</tr><tr class="hh">${hh}</tr></thead><tbody>${body}</tbody></table>`;$('#tsc').scrollLeft=keep;
- const m=M[S.model];$('#minfo').textContent=`${m.name}: ${m.org}, ${m.res}. Reaches ${dfull(t[n-1])}.`+(miss.length?` Not in this ${['air','sea'].includes(S.prof)?'area':'model'}: ${miss.map(r=>r[1][0].toLowerCase()).join(', ')}.`:'')}
+ const m=M[S.model];$('#minfo').textContent=(F.note||`${m.name}: ${m.org}, ${m.res}.`)+` Reaches ${dfull(t[n-1])}.`+(miss.length?` Not in this ${['air','sea'].includes(S.prof)?'area':'model'}: ${miss.map(r=>r[1][0].toLowerCase()).join(', ')}.`:'')}
 function dayStats(h,d){const ix=h.time.map((t,i)=>i).filter(i=>dayNo(h.time[i])==d),g=(v,f)=>{const a=ix.map(i=>h[v]?.[i]).filter(ok);return a.length>=ix.length*.85&&a.length?f(a):null};
  const px=h.time.map((t,i)=>i).filter(i=>dayNo(h.time[i]-1)==d),pa=px.map(i=>h.precipitation?.[i]).filter(ok);
  return{max:g('temperature_2m',a=>Math.max(...a)),min:g('temperature_2m',a=>Math.min(...a)),gust:g('wind_gusts_10m',a=>Math.max(...a)),cloud:g('cloud_cover',a=>a.reduce((x,y)=>x+y)/a.length),rain:pa.length>=20?pa.reduce((x,y)=>x+y,0):null}}
+const dayCode=d=>{const h=F.hourly,a=h.time.map((t,i)=>i).filter(i=>dayNo(h.time[i])==d&&L(h.time[i]).getUTCHours()>=8&&L(h.time[i]).getUTCHours()<=20).map(i=>h.weather_code?.[i]).filter(ok);if(!a.length)return null;const w=a.filter(c=>c>=50);return w.length>=3?Math.max(...w):a.sort((x,y)=>x-y)[a.length>>1]};
 function days(){
- const h=F.hourly,ds=[...new Set(h.time.map(dayNo))],code=d=>{const a=h.time.map((t,i)=>i).filter(i=>dayNo(h.time[i])==d&&L(h.time[i]).getUTCHours()>=8&&L(h.time[i]).getUTCHours()<=20).map(i=>h.weather_code?.[i]).filter(ok);if(!a.length)return null;const w=a.filter(c=>c>=50);return w.length>=3?Math.max(...w):a.sort((x,y)=>x-y)[a.length>>1]};
+ const h=F.hourly,ds=[...new Set(h.time.map(dayNo))],code=dayCode;
  $('#days').innerHTML=ds.map(d=>{const s=dayStats(h,d),t=d*D-off;if(s.max==null&&s.rain==null)return'';return`<button data-d="${d}">${dlab(t)=='Tomorrow'?wd(t):dlab(t)} ${L(t).getUTCDate()}${icon(code(d),1)}<b>${s.max==null?'–':T0(s.max)}</b> ${s.min==null?'':T0(s.min)}<span class="mm" style="${s.rain>=.05?cell(C.rain(s.rain/3)):''}">${s.rain==null?'–':P1(s.rain)+' '+pu()}</span></button>`}).join('')}
-function alerts(){
+function alertList(){
  const h=F.hourly,i0=Math.max(0,h.time.findIndex(t=>t>nowS()-H)),out=[];
  const find=(v,bad,pick)=>{let b=-1;h[v]?.forEach((x,i)=>{if(i>=i0&&ok(x)&&bad(x,i)&&(b<0||pick(x,h[v][b])))b=i});return b};
  const add=(n,i,f)=>{if(i>=0)out.push([h.time[i],n,f(i)])},when=i=>`${dlab(h.time[i])} ${hm(h.time[i])}`,gt=(a,b)=>a>b;
@@ -327,13 +379,14 @@ function alerts(){
  add('Heat',find('temperature_2m',x=>x>=30,gt),i=>`Up to ${T0(h.temperature_2m[i])}, ${when(i)}`);
  add('Dense fog',h.visibility?.findIndex((x,i)=>i>=i0&&ok(x)&&x<500)??-1,i=>`Under 500 m, ${when(i)}`);
  add('High UV',find('uv_index',x=>x>=6,gt),i=>`Index ${N0(h.uv_index[i])}, ${when(i)}`);
- $('#alerts').innerHTML=out.sort((a,b)=>a[0]-b[0]).map(a=>`<li><b>${a[1]}</b><span>${esc(a[2])}</span></li>`).join('')||'<li><span>Nothing out of the ordinary in this forecast.</span></li>'}
+ return out.sort((a,b)=>a[0]-b[0])}
+function alerts(){$('#alerts').innerHTML=alertList().map(a=>`<li><b>${a[1]}</b><span>${esc(a[2])}</span></li>`).join('')||'<li><span>Nothing out of the ordinary in this forecast.</span></li>'}
 function sun(){
  const d=F.daily||{},g=(v,i=0)=>d[v]?.[i],ph=g('moon_phase');const len=(g('sunset')-g('sunrise'))||0,l1=(g('sunset',1)-g('sunrise',1))||0,df=Math.round((l1-len)/60);
  const nm=ph==null?'':['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'][Math.round(ph*8)%8];
  const it=[['Sunrise',g('sunrise')&&hm(g('sunrise'))],['Sunset',g('sunset')&&hm(g('sunset'))],['Daylight',len?`${Math.floor(len/H)} h ${Math.round(len%H/60)} min`:null],['Tomorrow',len&&l1?(df==0?'Same length':`${Math.abs(df)} min ${df>0?'longer':'shorter'}`):null],['Moonrise',g('moonrise')&&hm(g('moonrise'))],['Moonset',g('moonset')&&hm(g('moonset'))],['Moon',nm&&`${nm}, ${Math.round((1-Math.cos(ph*2*Math.PI))*50)}% lit`]];
  $('#sun').innerHTML=it.filter(x=>x[1]).map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('')}
-function renderFc(){chips();profs();mark($('#step'),S.step);mark($('#mrange'),S.mr);days();table();alerts();sun();meteogram()}
+function renderFc(){home();chips();profs();mark($('#step'),S.step);mark($('#mrange'),S.mr);days();table();alerts();sun();meteogram()}
 
 /* ---------- charts ---------- */
 const css=n=>`var(--${n})`;
@@ -371,14 +424,16 @@ function meteogram(){
 const CV='temperature_2m,precipitation,wind_gusts_10m,wind_speed_10m,cloud_cover',CMET={rain:['Rain','precipitation',P1,v=>C.rain(v/3),pu],max:['High','temperature_2m',T0,C.temp,tu],min:['Low','temperature_2m',T0,C.temp,tu],gust:['Gusts','wind_gusts_10m',W0,C.wind,wu],cloud:['Cloud','cloud_cover',N0,C.cloud,()=>'%']};
 async function loadCmp(){
  const g=gen,a=S.spot.lat,o=S.spot.lon;$('#cheat').innerHTML='<p class="load">Asking every model…</p>';$('#cchart').innerHTML='';$('#cread').innerHTML='';$('#cmps').textContent='';
- const sets=Object.keys(REG).filter(r=>inReg(r,a,o)).map(r=>MODELS.filter(m=>m.reg==r).map(m=>m.id));
+ const sets=Object.keys(REG).filter(r=>inReg(r,a,o)).map(r=>MODELS.filter(m=>m.reg==r&&m.id!='mix'&&m.id!='meteoblue').map(m=>m.id));
  const by={};let time=null,err;
  await Promise.all(sets.map(async ids=>{const q=ids.includes('best_match')?ids:['best_match',...ids];try{const j=await get('fc',{...base(),forecast_days:10,hourly:CV,models:q.join()});if(g!=gen)return;time??=j.hourly.time;off=j.utc_offset_seconds;for(const m of q){const r={time:j.hourly.time};let any=0;for(const v of CV.split(',')){const c=col(j.hourly,v,m,q.length);if(c?.some(ok)){r[v]=c;any=1}}if(any&&!by[m])by[m]=r}}catch(e){err=e}}));
  if(g!=gen)return;if(!time){$('#cheat').innerHTML='';return fail(err)}
+ if(mbKey()&&!S.demo)try{by.meteoblue=onTime(await mbGet(),time)}catch(e){console.warn(e)}
+ if(g!=gen)return;by.mix={time,...blend(time,(v,x)=>by[x]?.[v],inNL()&&by[KNMI]?KNMI:null,CV.split(',')).hourly};
  CMP={time,by,ids:MODELS.map(m=>m.id).filter(i=>by[i])};renderCmp();if(err)$('#cmps').textContent+=' Some models did not answer; reload to try again.';loadRuns()}
 const quant=(a,q)=>{const s=a.filter(ok).sort((x,y)=>x-y);if(!s.length)return null;const p=(s.length-1)*q,i=Math.floor(p);return s[i]+(s[Math.min(i+1,s.length-1)]-s[i])*(p-i)};
 function renderCmp(){
- if(!CMP)return;const{time,by,ids}=CMP,[nm,v,fmt,colr,un]=CMET[S.cm],real=ids.filter(i=>i!='best_match');pressed($('#cmet'),Object.entries(CMET).map(([k,x])=>[k,x[0]]),S.cm);mark($('#cview'),S.cv);
+ if(!CMP)return;const{time,by,ids}=CMP,[nm,v,fmt,colr,un]=CMET[S.cm],real=ids.filter(i=>!BLEND.includes(i));pressed($('#cmet'),Object.entries(CMET).map(([k,x])=>[k,x[0]]),S.cm);mark($('#cview'),S.cv);
  const i0=Math.max(0,time.findIndex(t=>t>nowS()-H)),t=time.slice(i0),rainy=S.cm=='rain';
  const conv={rain:uP,max:uT,min:uT,gust:uW,cloud:x=>x}[S.cm];
  const line=Object.fromEntries(ids.map(id=>{const a=by[id][v]?.slice(i0);if(!a)return[id,null];if(!rainy)return[id,a];let s=0,dead=0;return[id,a.map((x,i)=>{if(i==0)return 0;if(dead||!ok(x)){dead=1;return null}return s+=x})]}).filter(x=>x[1]));
@@ -398,14 +453,14 @@ function renderCmp(){
  const keep=$('#cheat').scrollLeft;
  $('#cheat').innerHTML=`<table class="heat ${per?'':'h'}"><thead><tr><th class="name">${nm}, ${un()}</th>${cols.map(c=>per?`<th>${dlab(c*D-off)=='Tomorrow'?wd(c*D-off):dlab(c*D-off)}<br>${L(c*D-off).getUTCDate()}</th>`:`<th>${L(time[c]).getUTCHours()%6==0||c==i0?wd(time[c])+'<br>':'<br>'}${p2(L(time[c]).getUTCHours())}</th>`).join('')}</tr></thead><tbody>${rowsum}<tr class="sum"><th class="name">Middle value</th>${cols.map((_,j)=>td(quant(real.map(id=>vals[id][j]),.5))).join('')}</tr>${body}</tbody></table>`;$('#cheat').scrollLeft=keep;
  /* headline: first day where models split */
- $('#cmps').textContent=`${real.length} of ${MODELS.filter(m=>m.id!='best_match').length} models cover ${S.spot.name}. The rest are out of range or offline.`;
+ $('#cmps').textContent=`${real.length} of ${NMOD} models cover ${S.spot.name}. The rest are out of range${mbKey()?'':', or need a key (meteoblue)'}.`;
  const sp=ds.slice(0,8).map(d=>{const a=real.map(id=>dayStats(by[id],d).rain).filter(ok);return{d,n:a.length,k:a.filter(x=>x>=thr).length}}).filter(x=>x.n>4),bad=sp.find(x=>x.k/x.n>.25&&x.k/x.n<.75);
  $('#cmph').textContent=!sp.length?'Every model, side by side':bad?`Models split on rain ${dlab(bad.d*D-off)=='Today'?'today':dlab(bad.d*D-off)=='Tomorrow'?'tomorrow':'on '+dfull(bad.d*D-off)}: ${bad.k} of ${bad.n} say yes`:`Models agree on wet and dry days up to ${dfull(sp.at(-1).d*D-off)}`}
 async function loadRuns(){
- const g=gen,m=S.model=='best_match'?'ecmwf_ifs':S.model,el=$('#runs');el.innerHTML='<p class="load">Fetching earlier runs…</p>';$('#runs-s').textContent=`Rain per day in the last runs of ${M[m].name}, newest first. Numbers that keep changing down a column mean low confidence.`;
+ const g=gen,pickRun=()=>BLEND.includes(S.model)||S.model=='meteoblue'?'ecmwf_ifs':S.model,m=pickRun(),el=$('#runs');el.innerHTML='<p class="load">Fetching earlier runs…</p>';$('#runs-s').textContent=`Rain per day in the last runs of ${M[m].name}, newest first. Numbers that keep changing down a column mean low confidence.`;
  const t0=Math.floor(nowS()/(12*H))*12*H,runs=[0,1,2,3,4,5,6].map(i=>t0-i*12*H),iso=t=>new Date(t*1000).toISOString().slice(0,16);
  const res=(await Promise.all(runs.map(r=>get('run',{...loc(),timeformat:'unixtime',hourly:'temperature_2m,precipitation',models:m,run:iso(r),forecast_days:10}).then(j=>({r,h:j.hourly})).catch(()=>null)))).filter(x=>x?.h?.precipitation?.some(ok));
- if(g!=gen||m!=(S.model=='best_match'?'ecmwf_ifs':S.model))return;
+ if(g!=gen||m!=pickRun())return;
  if(res.length<2){el.innerHTML=`<p class="mute">Earlier runs of ${esc(M[m].name)} are not archived for this spot. Pick ECMWF IFS or GFS to see them.</p>`;return}
  const d0=dayNo(nowS()),ds=[0,1,2,3,4,5,6,7].map(i=>d0+i);
  el.innerHTML=`<table class="heat"><thead><tr><th class="name">Run</th>${ds.map(d=>`<th>${d==d0?'Today':wd(d*D-off)}<br>${L(d*D-off).getUTCDate()}</th>`).join('')}</tr></thead><tbody>${res.map(x=>`<tr><th class="name">${wd(x.r)} ${hm(x.r)}</th>${ds.map(d=>{const v=dayStats(x.h,d).rain;return ok(v)?`<td style="${v>=.05?cell(C.rain(v/3)):''}">${P1(v)}</td>`:'<td class="o">–</td>'}).join('')}</tr>`).join('')}</tbody></table>`}
@@ -443,10 +498,10 @@ function renderEns(){
 const LV=[1000,975,950,925,900,850,800,700,600,500,400,300,250,200,150,100];
 const es=T=>6.112*Math.exp(17.67*T/(T+243.500)),mixr=(p,e)=>.622*e/(p-e),dewOf=(T,rh)=>{const l=Math.log(Math.max(rh,1)/100*es(T)/6.112);return 243.500*l/(17.67-l)};
 async function loadSnd(){
- const g=gen,m=S.model;$('#skew').innerHTML='<p class="load">Loading the upper air…</p>';$('#idx').innerHTML='';SND=null;
+ const g=gen,sel=S.model,m=BLEND.includes(sel)||sel=='meteoblue'?'best_match':sel;$('#skew').innerHTML='<p class="load">Loading the upper air…</p>';$('#idx').innerHTML='';SND=null;
  const q=id=>get('fc',{...base(),forecast_days:3,models:id,hourly:LV.flatMap(p=>['temperature','relative_humidity','wind_speed','wind_direction'].map(v=>`${v}_${p}hPa`)).join()+',temperature_2m,dew_point_2m,surface_pressure,cape,lifted_index,convective_inhibition,freezing_level_height'});
  try{let j=await q(m).catch(e=>{if(e.net)throw e;return null}),used=m;const good=j=>j&&LV.filter(p=>j.hourly[`temperature_${p}hPa`]?.some(ok)&&j.hourly[`relative_humidity_${p}hPa`]?.some(ok)).length>5;if(!good(j)){used='best_match';j=await q(used);if(!good(j)){used='ncep_gfs_global';j=await q(used)}}
-  if(g!=gen||m!=S.model)return;if(!good(j))throw new Error('No upper-air data here.');off=j.utc_offset_seconds;SND=j.hourly;$('#snd-s').textContent=(used!=m?`${M[m].name} publishes no full profile, so this is ${M[used].name}. `:`${M[used].name}. `)+'Red is temperature, green is dew point, dashed is a parcel lifted from the ground. Arrows show wind by height in '+wu()+'.';
+  if(g!=gen||sel!=S.model)return;if(!good(j))throw new Error('No upper-air data here.');off=j.utc_offset_seconds;SND=j.hourly;$('#snd-s').textContent=(used!=m?`${M[m].name} publishes no full profile, so this is ${M[used].name}. `:`${M[used].name}. `)+'Red is temperature, green is dew point, dashed is a parcel lifted from the ground. Arrows show wind by height in '+wu()+'.';
   $('#sndr').max=SND.time.length-1;$('#sndr').value=Math.max(0,SND.time.findIndex(t=>t>nowS()-H));renderSnd()}catch(e){if(g==gen){$('#skew').innerHTML=`<p class="load">${esc(e.message)}</p>`;if(e.net)fail(e)}}}
 function renderSnd(){
  const h=SND;if(!h)return;const i=+$('#sndr').value,el=$('#skew'),W=el.clientWidth;if(!W)return;$('#sndt').textContent=`${dlab(h.time[i])=='Tomorrow'?wd(h.time[i]):dlab(h.time[i])} ${hm(h.time[i])}`;
@@ -474,15 +529,15 @@ function renderSnd(){
 /* ---------- rain map ---------- */
 const S3='https://openmeteo.s3.amazonaws.com/data_spatial',CDN='https://cdn.jsdelivr.net/npm/';
 const ML=store.get('cdnml',CDN+'maplibre-gl@6.20.0/dist/'),OML=store.get('cdnom',CDN+'@openmeteo/weather-map-layer@0.3.3/dist/');
-let map=null,ml,om,frames=[],fi=0,playing=false,tok=0,marker,mapGen=0,mapM=store.get('mapM',null),mapSet,firstSym,mapReady=false;
+let map=null,ml,om,frames=[],fi=0,playing=false,tok=0,marker,mapGen=0,mapM=store.get('mapM2','mix'),mapSet,firstSym,mapReady=false;
 const PLAY='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.500v15l13-7.500z"/></svg>',PAUSE='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg>';
 $('#play').innerHTML=PLAY;
 const ftxt=(b,s='')=>$('#ft').innerHTML=`<b>${esc(b)}</b>${esc(s)}`;
-const mapModels=()=>MODELS.filter(m=>m.map&&inReg(m.reg,S.spot.lat,S.spot.lon));
+const mapModels=()=>MODELS.filter(m=>m.id=='mix'||(m.map&&covers(m.id)));
 const local=()=>{const a=S.spot.lat,o=S.spot.lon;return a>49&&a<56&&o>0&&o<11.300?'knmi_harmonie_arome_netherlands':a>38&&a<53.500&&o>-8&&o<12?'meteofrance_arome_france':inReg('na',a,o)&&a>24&&a<50?'ncep_hrrr_conus':'ecmwf_ifs'};
 async function openMap(){
  if(S.demo){ftxt('The map needs live data','Tap Go live above');return}
- if(!mapModels().some(m=>m.id==mapM))mapM=local();
+ if(!mapModels().some(m=>m.id==mapM))mapM='mix';
  mapChips();if(map){map.resize();return}
  try{const l=document.createElement('link');l.rel='stylesheet';l.href=ML+'maplibre-gl.css';document.head.append(l);
   [ml,om]=await Promise.all([import(ML+'maplibre-gl.mjs'),import(OML+'index.mjs')]);
@@ -498,18 +553,18 @@ async function openMap(){
  map.on('error',e=>console.warn('map',e.error?.message||e));
  map.on('load',()=>{mapReady=true;firstSym=map.getStyle().layers.find(l=>l.type=='symbol')?.id;loadFrames()});
  map.on('click',tapMap);spotOnMap()}
-function spotOnMap(){marker?.remove();marker=new ml.Marker({color:'#0c66d0'}).setLngLat([S.spot.lon,S.spot.lat]).addTo(map);map.jumpTo({center:[S.spot.lon,S.spot.lat]});if(!mapModels().some(m=>m.id==mapM)){mapM=local();if(mapReady)loadFrames()}mapChips()}
-const mapChips=()=>pressed($('#mapchips'),mapModels().sort((a,b)=>(b.id==local())-(a.id==local())||(b.reg=='eu'||b.reg=='na'||b.reg=='as')-(a.reg=='eu'||a.reg=='na'||a.reg=='as')).map(m=>[m.id,m.name]),mapM);
+function spotOnMap(){marker?.remove();marker=new ml.Marker({color:'#0c66d0'}).setLngLat([S.spot.lon,S.spot.lat]).addTo(map);map.jumpTo({center:[S.spot.lon,S.spot.lat]});if(!mapModels().some(m=>m.id==mapM)||mapM=='mix'){if(mapM!='mix')mapM='mix';if(mapReady)loadFrames()}mapChips()}
+const mapChips=()=>pressed($('#mapchips'),mapModels().sort((a,b)=>(b.id=='mix')-(a.id=='mix')||(b.id==local())-(a.id==local())||(b.reg=='eu'||b.reg=='na'||b.reg=='as')-(a.reg=='eu'||a.reg=='na'||a.reg=='as')).map(m=>[m.id,m.name]),mapM);
 async function loadFrames(){
  const g=++mapGen,m=M[mapM];stop();ftxt('Loading',m.name);
  for(const f of frames)if(f.k!='n')drop(f);frames=[];if(map.getLayer('nc'))map.setPaintProperty('nc','raster-opacity',0);
- const[nc,meta]=await Promise.all([NCP,fetch(`${S3}/${m.map}/latest.json`).then(r=>r.ok?r.json():null).catch(()=>null)]);
+ const legs=mapM=='mix'?[local(),AIFS]:[mapM],[nc,...metas]=await Promise.all([NCP,...legs.map(x=>fetch(`${S3}/${M[x].map}/latest.json`).then(r=>r.ok?r.json():null).catch(()=>null))]);
  if(g!=mapGen)return;
  const rad=nc?.rad||await fetch('https://api.rainviewer.com/public/weather-maps.json').then(r=>r.json()).catch(()=>null);if(g!=mapGen)return;
  const rf=(rad?.radar?.past||[]).map(f=>({k:'r',t:f.time,id:'r'+f.time,url:`${rad.host}${f.path}/512/{z}/{x}/{y}/2/1_1.png`}));let mf=[],why='';
- if(meta?.variables?.includes('precipitation')){const run=meta.reference_time,d=new Date(run),dir=`${d.getUTCFullYear()}/${p2(d.getUTCMonth()+1)}/${p2(d.getUTCDate())}/${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}Z`,vt=meta.valid_times;
-  mf=vt.map((v,i)=>({v,i,t:Date.parse(v)/1000})).filter(x=>x.i>0&&x.t>nowS()&&x.t<nowS()+7*D).map(x=>({k:'m',t:x.t,h:(x.t-Date.parse(vt[x.i-1])/1000)/H,id:'m'+x.t,run:Date.parse(run)/1000,url:`om://${S3}/${m.map}/${dir}/${x.v.slice(0,13)}${x.v.slice(14,16)}.om?variable=precipitation&delta_time_hours=${(x.t-Date.parse(vt[x.i-1])/1000)/H}`}))}
- else why=`${m.name} has no rain map right now`;
+ legs.forEach((id,n)=>{const meta=metas[n];if(!meta?.variables?.includes('precipitation'))return;const run=meta.reference_time,d=new Date(run),dir=`${d.getUTCFullYear()}/${p2(d.getUTCMonth()+1)}/${p2(d.getUTCDate())}/${p2(d.getUTCHours())}${p2(d.getUTCMinutes())}Z`,vt=meta.valid_times,from=Math.max(nowS(),mf.at(-1)?.t||0),to=nowS()+(legs.length>1&&!n?60*H:7*D);
+  mf.push(...vt.map((v,i)=>({v,i,t:Date.parse(v)/1000})).filter(x=>x.i>0&&x.t>from&&x.t<to).map(x=>{const h=(x.t-Date.parse(vt[x.i-1])/1000)/H;return{k:'m',mid:id,t:x.t,h,id:'m'+x.t,run:Date.parse(run)/1000,url:`om://${S3}/${M[id].map}/${dir}/${x.v.slice(0,13)}${x.v.slice(14,16)}.om?variable=precipitation&delta_time_hours=${h}`}}))});
+ if(!mf.length)why=`${m.name} has no rain map right now`;
  const nf=[];if(nc&&nc===NC){if(map.getSource('nc'))map.getSource('nc').setCoordinates(ncCorners());for(let t=Math.floor(nc.t/60)*60+60;t<=nowS()+3600;t+=60)nf.push({k:'n',t,id:'nc'})}
  frames=[...rf,...nf,...mf];if(!frames.length){ftxt('No rain map right now',why||'Try another model');$('#fr').max=0;return}
  const live=nf.findIndex(f=>f.t>=nowS()-60);segs=[['r',rf.length?0:-1],['n',nf.length?rf.length+Math.max(0,live):-1],['m',mf.length?rf.length+nf.length:-1]];renderSegs();fi=live>=0?rf.length+live:Math.max(0,rf.length-1);$('#fr').max=frames.length-1;await show(fi);if(why&&g==mapGen)ftxt('Radar only',why)}
@@ -520,7 +575,7 @@ async function show(i){
  const f=frames[i];if(!f)return;fi=i;const k=++tok;$('#fr').value=i;
  const n=Math.round((f.t-nowS())/60);$$('#msegs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==f.k));
  if(f.k=='n'){const c=castAt(NN/2,NN/2,f.t);ftxt(`${hm(f.t)}, ${n<=0?'now':`in ${n} min`}`,`${S.spot.name}: ${c.wet?`${word(c.r)} ${NC.snow?'snow':'rain'}, ${P1(c.r)} ${pu()}/h`:c.p>.2?'maybe rain':'dry'}`)}
- else f.k=='r'?ftxt(`Radar ${hm(f.t)}`,n>-13?'Latest scan':`${-n} min ago`):ftxt(`${dlab(f.t)} ${hm(f.t)}`,`${M[mapM].name}, run ${wd(f.run)} ${hm(f.run)}. ${pu()} per hour${f.h>1?`, averaged over ${f.h} h`:''}`);
+ else f.k=='r'?ftxt(`Radar ${hm(f.t)}`,n>-13?'Latest scan':`${-n} min ago`):ftxt(`${dlab(f.t)} ${hm(f.t)}`,`${M[f.mid].name}, run ${wd(f.run)} ${hm(f.run)}. ${pu()} per hour${f.h>1?`, averaged over ${f.h} h`:''}`);
  legend(f.k);
  if(f.k=='n'){paintNow(f.t);if(!map.getSource('nc')){map.addSource('nc',{type:'canvas',canvas:ncv,animate:true,coordinates:ncCorners()});map.addLayer({id:'nc',type:'raster',source:'nc',paint:{'raster-opacity':.8,'raster-fade-duration':0}},firstSym)}
   for(const x of frames)if(x.k!='n'&&map.getLayer(x.id))map.setPaintProperty(x.id,'raster-opacity',.01);map.setPaintProperty('nc','raster-opacity',.8);map.triggerRepaint();f.used=k;return}
@@ -541,27 +596,112 @@ async function tapMap(e){
  if(f?.k=='n'&&NC){const[x,y]=toPx(lat,lng),c=castAt(x,y,f.t);v=c.p==null?'<b>Too far from your spot</b>':`<b>${c.wet?P1(c.r)+' '+pu()+'/h':c.p>.2?'Maybe rain':'Dry'}</b><div>at ${hm(f.t)}</div>`}
  el.innerHTML=`${v}<button>Forecast for this point</button>`;el.querySelector('button').onclick=()=>{p.remove();setSpot({name:`${lat.toFixed(2)}, ${lng.toFixed(2)}`,sub:'Point on the map',lat:+lat.toFixed(4),lon:+(((lng+540)%360)-180).toFixed(4)});openTab('fc')}}
 
+/* ---------- home: one calm page per place ---------- */
+const same=(a,b)=>a.lat==b.lat&&a.lon==b.lon;
+const mixc=(a,b,f)=>'#'+hx(a).map((x,i)=>Math.round(x+(hx(b)[i]-x)*f).toString(16).padStart(2,'0')).join('');
+/* sky colours from the weather and the light: 0 night, 1 day, with a warm band around sunrise and sunset */
+function skyOf(code,day,rise,set){
+ const t=nowS(),near=Math.min(Math.abs(t-(rise||0)),Math.abs(t-(set||0)))/60,glow=near<45?1-near/45:0,k=code>=95?'storm':code>=70&&code<80||code==85||code==86?'snow':code>=51?'rain':code>=45?'fog':code==3?'dull':code==2?'part':'clear';
+ let[a,b]=(day?{clear:['#1a62b5','#4f93d6'],part:['#2f6ba8','#6495c0'],dull:['#4b6478','#71899b'],fog:['#66757f','#8a969d'],rain:['#36495a','#5b7081'],snow:['#5f7689','#8799a8'],storm:['#23293a','#474f63']}:{clear:['#07112b','#27386a'],part:['#101a33','#33435f'],dull:['#18222e','#364554'],fog:['#262f37','#48535c'],rain:['#121a25','#2e3c4b'],snow:['#232f3d','#4a5a6b'],storm:['#11131f','#2d3145']})[k];
+ if(glow&&['clear','part','dull'].includes(k)){a=mixc(a,'#3c4a86',glow*.6);b=mixc(b,k=='dull'?'#a07a78':'#d1845f',glow*.8)}
+ return[a,b,k]}
+let skyRaf=0,skyKind='';
+const skyStop=()=>{cancelAnimationFrame(skyRaf);skyRaf=0;skyKind=''};
+function skyRun(kind,day,heavy){
+ const key=kind+day+heavy+innerWidth;if(key==skyKind)return;skyStop();skyKind=key;
+ const c=$('#skyc'),x=c.getContext('2d'),W=c.width=innerWidth,Hh=c.height=innerHeight,still=matchMedia('(prefers-reduced-motion:reduce)').matches,R=Math.random,p=[];
+ const drops=kind=='rain'||kind=='storm'?(heavy?130:70):kind=='snow'?80:0,stars=!day&&(kind=='clear'||kind=='part')?(kind=='clear'?90:40):0,puffs=kind=='clear'?0:kind=='part'?4:7;
+ for(let i=0;i<drops;i++)p.push({x:R()*W,y:R()*Hh,v:kind=='snow'?30+R()*40:620+R()*380,s:R()});
+ const st=Array.from({length:stars},()=>[R()*W,R()*Hh*.7,.5+R()*1.100,R()*6]),cl=Array.from({length:puffs},(_,i)=>({x:R()*W*1.300-W*.15,y:Hh*(.02+R()*.3),r:W*(.22+R()*.22),v:3+R()*5}));
+ let l=performance.now();
+ const draw=n=>{const dt=Math.min(.05,(n-l)/1000);l=n;x.clearRect(0,0,W,Hh);
+  for(const[a,b,r,f]of st){x.globalAlpha=.35+.45*Math.abs(Math.sin(n/1600+f));x.fillStyle='#fff';x.beginPath();x.arc(a,b,r,0,7);x.fill()}
+  x.globalAlpha=1;for(const q of cl){q.x+=q.v*dt;if(q.x-q.r>W)q.x=-q.r;const g=x.createRadialGradient(q.x,q.y,0,q.x,q.y,q.r);const a=day?.17:.08;g.addColorStop(0,`rgba(255,255,255,${a})`);g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(q.x-q.r,q.y-q.r,q.r*2,q.r*2)}
+  if(kind=='snow'){x.fillStyle='#fff';for(const q of p){q.y+=q.v*dt;q.x+=Math.sin(n/900+q.s*9)*.4;if(q.y>Hh){q.y=-4;q.x=R()*W}x.globalAlpha=.35+q.s*.5;x.beginPath();x.arc(q.x,q.y,1+q.s*1.800,0,7);x.fill()}}
+  else if(drops){x.strokeStyle='#cfe4f7';x.lineWidth=1.200;for(const q of p){q.y+=q.v*dt;q.x-=q.v*dt*.12;if(q.y>Hh){q.y=-20;q.x=R()*W*1.150}x.globalAlpha=.12+q.s*.28;const h=10+q.s*14;x.beginPath();x.moveTo(q.x,q.y);x.lineTo(q.x-h*.12,q.y+h);x.stroke()}}
+  if(!still)skyRaf=requestAnimationFrame(draw)};
+ draw(l+16)}
+const word3=(v,l)=>l.find(x=>v<x[0])?.[1]??l.at(-1)[1];
+const pages=()=>S.favs.some(f=>same(f,S.spot))?S.favs:[S.spot,...S.favs];
+let homeRaf=0;const home=()=>{if(S.tab!='home')return;cancelAnimationFrame(homeRaf);homeRaf=requestAnimationFrame(drawHome)};
+function drawHome(){
+ if(S.tab!='home')return;const el=$('#hm'),h=F?.hourly,c=NOWC,ti=h?h.time.findIndex(t=>t>nowS())-1:-1,i=Math.max(0,ti),pg=pages();
+ const dots=pg.length>1?`<div class="dots">${pg.map((p,k)=>`<button data-pg="${k}" aria-label="${esc(p.name)}" ${same(p,S.spot)?'aria-current="true"':''}></button>`).join('')}</div>`:'';
+ if(!h){el.innerHTML=`<div class="hero"><h1>${esc(S.spot.name)}</h1><p class="ht">–</p><p>${$('#msg').hidden?'Fetching the forecast…':''}</p>${dots}</div>`;const[a,b]=skyOf(2,1);paintSky(a,b,'part',1,0);return}
+ const at=v=>h[v]?.[i],frac=(nowS()-h.time[i])/H,lerp=v=>ok(h[v]?.[i+1])&&ok(at(v))?at(v)+(h[v][i+1]-at(v))*frac:at(v);
+ const cs=NC&&NC.covered&&NC.key==S.spot.lat+','+S.spot.lon?castSeries():null,wetNow=cs?cs[0].wet:null;
+ let code=c?.weather_code??at('weather_code')??2;if(wetNow&&code<51)code=NC.snow?71:61;if(wetNow===false&&code>=51&&code<95)code=3;
+ const temp=S.model=='mix'||S.model=='best_match'?c?.temperature_2m??lerp('temperature_2m'):lerp('temperature_2m'),d0=dayNo(nowS()),dd=(()=>{const D0=F.daily||{},k=Math.max(0,(D0.time||[]).findIndex(t=>dayNo(t)==d0)),o={};for(const v in D0)o[v]=D0[v].slice(k);return o})(),rise=dd.sunrise?.[0],set=dd.sunset?.[0],day=rise&&set?+(nowS()>rise&&nowS()<set):at('is_day')??1;
+ const st=dayStats(h,d0),[sa,sb,kind]=skyOf(code,day,rise,set);paintSky(sa,sb,kind,day,code==65||code==82||code>=95);
+ /* one plain sentence about the coming day */
+ const P=h.precipitation||[],say=(()=>{const n=P.slice(i+1,i+25);const w=n.findIndex(x=>x>=.2),g=Math.max(...(h.wind_gusts_10m||[]).slice(i,i+25).filter(ok),0),al=alertList().find(a=>a[0]<nowS()+D&&!['Strong gusts','Wet 24 hours'].includes(a[1]));let t;
+  if(wetNow||(wetNow==null&&at('precipitation')>=.2)){const e=n.findIndex((x,k)=>k&&x<.1&&(n[k+1]??0)<.1);t=e<0?'Rain on and off for the next 24 hours.':`Rain easing around ${hm(h.time[i+e])}.`}
+  else t=w<0?'No rain expected in the next 24 hours.':`${h.snowfall?.[i+1+w]>0?'Snow':'Rain'} expected around ${hm(h.time[i+w])}.`;
+  if(al)t+=` ${al[1]}: ${al[2][0].toLowerCase()+al[2].slice(1)}.`;if(g>=11)t+=` Gusts up to ${W0(g)} ${wu()}.`;return t})();
+ /* hours */
+ const ev=[rise,dd.sunrise?.[1]].filter(Boolean).map(t=>[t,'Sunrise']).concat([set,dd.sunset?.[1]].filter(Boolean).map(t=>[t,'Sunset']));
+ let hrs='';for(let k=0;k<26&&ok(h.temperature_2m?.[i+k]);k++){const t=h.time[i+k],p=P[i+k+1],q=h.precipitation_probability?.[i+k+1];
+  hrs+=`<div><span>${k?p2(L(t).getUTCHours()):'Now'}</span>${icon(k?h.weather_code?.[i+k]:code,k?h.is_day?.[i+k]??1:day)}<em>${p>=.1?P1(p)+' '+pu():q>=20?Math.round(q)+'%':''}</em><b>${T0(k?h.temperature_2m[i+k]:temp)}</b></div>`;
+  for(const[e,n]of ev)if(e>t&&e<=t+H)hrs+=`<div><span>${hm(e)}</span><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 23h22" stroke="#fff" stroke-width="2" stroke-linecap="round"/><path d="M9 23a7 7 0 0 1 14 0z" fill="#ffb52e"/><path d="M16 ${n=='Sunrise'?'5v7m-3-4 3-3 3 3':'5v7m-3-3 3 3 3-3'}" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg><em></em><b class="sm">${n}</b></div>`}
+ /* days */
+ const ds=[...new Set(h.time.map(dayNo))].filter(d=>d>=d0).map(d=>({d,...dayStats(h,d)})).filter(x=>x.max!=null).slice(0,10),lo=Math.min(...ds.map(x=>x.min)),hi=Math.max(...ds.map(x=>x.max)),pos=v=>(v-lo)/(hi-lo||1)*100,rgb=v=>`rgb(${C.temp(v)})`;
+ const rows=ds.map(x=>`<button data-day="${x.d}"><span>${x.d==d0?'Today':wd(x.d*D-off)}</span><i>${icon(dayCode(x.d),1)}${x.rain>=.1?`<em>${P1(x.rain)} ${pu()}</em>`:''}</i><s>${T0(x.min)}</s><u><u style="left:${pos(x.min)}%;right:${100-pos(x.max)}%;background:linear-gradient(90deg,${rgb(x.min)},${rgb(x.max)})"></u>${x.d==d0&&ok(temp)?`<b style="left:${Math.max(0,Math.min(100,pos(temp)))}%"></b>`:''}</u><strong>${T0(x.max)}</strong></button>`).join('');
+ /* tiles */
+ const tile=(t,big,sub,x='',cls='')=>`<div class="tile ${cls}"><h3>${t}</h3>${big?`<p class="big">${big}</p>`:''}${x}<p class="sub">${sub}</p></div>`,T=[],bar=(v,cols)=>`<div class="gb" style="background:linear-gradient(90deg,${cols})"><i style="left:${Math.max(2,Math.min(98,v))}%"></i></div>`;
+ const w=c?.wind_speed_10m??at('wind_speed_10m'),wdr=c?.wind_direction_10m??at('wind_direction_10m'),gs=c?.wind_gusts_10m??at('wind_gusts_10m'),fl=S.model=='mix'||S.model=='best_match'?c?.apparent_temperature??lerp('apparent_temperature'):lerp('apparent_temperature');
+ if(ok(fl)&&ok(temp))T.push(tile('Feels like',T0(fl),fl<temp-2?'Wind makes it feel colder.':fl>temp+2?'Humidity makes it feel warmer.':'Close to the real temperature.'));
+ if(ok(w)&&ok(wdr))T.push(tile('Wind','',`${ok(gs)?`Gusts ${W0(gs)} ${wu()}`:''}`,`<svg class="cmp" viewBox="0 0 120 120">${Array.from({length:60},(_,k)=>`<path d="M60 6v${k%15?5:9}" transform="rotate(${k*6} 60 60)" stroke="#fff" stroke-opacity="${k%15?.4:.9}" stroke-width="1.500"/>`).join('')}${[['N',60,28],['E',98,64],['S',60,101],['W',22,64]].map(q=>`<text x="${q[1]}" y="${q[2]}">${q[0]}</text>`).join('')}<g transform="rotate(${wdr+180} 60 60)"><path d="M60 9l6 11h-12z" fill="#fff"/><path d="M60 18V34M60 86V108" stroke="#fff" stroke-width="2.500"/></g><circle cx="60" cy="60" r="21" fill="#0003"/><text class="v" x="60" y="62">${W0(w)}</text><text x="60" y="75">${wu()}</text></svg>`));
+ const r24=P.slice(i+1,i+25),sum=r24.every(ok)&&r24.length>20?r24.reduce((a,b)=>a+b,0):null,past=P.slice(Math.max(0,i-23),i+1).filter(ok).reduce((a,b)=>a+b,0),nx=ds.slice(1).find(x=>x.rain>=1);
+ if(sum!=null)T.push(tile('Rain, next 24 h',`${P1(sum)}<small> ${pu()}</small>`,sum>=1||!nx?`${nx?`Next wet day ${wd(nx.d*D-off)}, ${P1(nx.rain)} ${pu()}.`:'No wet day in sight.'}`:`${P1(nx.rain)} ${pu()} on ${wd(nx.d*D-off)}.`));
+ const uv=at('uv_index'),um=Math.max(...h.time.map((t,k)=>dayNo(t)==d0?h.uv_index?.[k]??0:0));if(ok(uv))T.push(tile('UV index',N0(uv),um<.5?'Hardly any today.':`Up to ${N0(um)} today, ${word3(um,[[3,'low'],[6,'moderate'],[8,'high'],[11,'very high'],[99,'extreme']])}.`,bar(uv/11*100,'#58c26b,#f4d63a,#f08a2c,#dc3a34,#8f3aa6')));
+ const ai=AIR?AIR.time.findIndex(t=>t>nowS())-1:-1,aq=ai>=0?AIR.european_aqi?.[ai]:null;if(ok(aq))T.push(tile('Air quality',N0(aq),`${word3(aq,[[20,'Good'],[40,'Fair'],[60,'Moderate'],[80,'Poor'],[100,'Very poor'],[1e9,'Extremely poor']])}. PM2.5 ${N0(AIR.pm2_5[ai])} µg/m³.`,bar(aq,'#4fd0b5,#7bcf6a,#f3e06b,#f19a4b,#d9485c,#7d2f86')));
+ if(rise&&set){const tn=nowS(),up=tn<rise?[rise,'Sunrise','Sunset '+hm(set)]:tn<set?[set,'Sunset','Sunrise '+hm(dd.sunrise[1]||rise)]:[dd.sunrise[1],'Sunrise','Sunset '+hm(dd.sunset[1]||set)],f=(L(tn).getUTCHours()+L(tn).getUTCMinutes()/60)/24,ns=((rise+set)/2+off)%D/D,Y=q=>38-28*Math.cos((q-ns)*2*Math.PI),yr=Y(((rise+off)%D)/D);if(up[0])T.push(tile(up[1],hm(up[0]),up[2],`<svg class="arc" viewBox="0 0 140 76"><path d="M${Array.from({length:49},(_,k)=>`${(k/48*140).toFixed(1)} ${Y(k/48).toFixed(1)}`).join('L')}" fill="none" stroke="#fff" stroke-opacity=".45" stroke-width="3"/><path d="M0 ${yr}H140" stroke="#fff" stroke-opacity=".5"/><circle cx="${f*140}" cy="${Y(f)}" r="6" fill="${day?'#ffd34d':'#b9c8e6'}"/></svg>`))}
+ const hu=c?.relative_humidity_2m??at('relative_humidity_2m'),dw=at('dew_point_2m');if(ok(hu))T.push(tile('Humidity',N0(hu)+'<small>%</small>',ok(dw)?`Dew point ${T0(dw)}.`:''));
+ const vi=at('visibility');if(ok(vi))T.push(tile('Visibility',(vi>=1e4?N0(vi/1000):K1(vi))+'<small> km</small>',word3(vi,[[1000,'Fog.'],[4000,'Misty.'],[1e4,'A bit hazy.'],[1e9,'Clear view.']])));
+ const pr=c?.pressure_msl??at('pressure_msl'),p3=h.pressure_msl?.[i+3],dp=ok(p3)&&ok(at('pressure_msl'))?p3-at('pressure_msl'):0;if(ok(pr))T.push(tile('Pressure',N0(pr)+'<small> hPa</small>',Math.abs(dp)<.7?'Steady.':`${dp>0?'Rising':'Falling'}, ${Math.abs(dp).toFixed(1)} hPa in 3 h.`));
+ const ph=dd.moon_phase?.[0];if(ok(ph)){const lit=(1-Math.cos(ph*2*Math.PI))/2,q=Math.cos(ph*2*Math.PI)*26,wax=ph<.5;T.push(tile(['New moon','Waxing crescent','First quarter','Waxing gibbous','Full moon','Waning gibbous','Last quarter','Waning crescent'][Math.round(ph*8)%8],'',`${Math.round(lit*100)}% lit`,`<svg class="moon" viewBox="0 0 60 60"><circle cx="30" cy="30" r="26" fill="#ffffff26"/><path d="M30 4A26 26 0 0 ${wax?1:0} 30 56A${Math.abs(q).toFixed(1)} 26 0 0 ${(q>0)==wax?0:1} 30 4z" fill="#eef1f6"/></svg>`))}
+ const vd=cs?verdict(cs):null,mx=cs?Math.max(2,...cs.map(x=>x.r||0)):1;
+ el.innerHTML=`<div class="hero"><h1>${esc(S.spot.name)}</h1><p class="ht">${ok(temp)?T0(temp):'–'}</p><p class="hc">${CODE[code]||''}</p><p>${st.max!=null?`H ${T0(st.max)}&ensp;L ${T0(st.min)}`:''}</p>${dots}</div>
+ <div class="hg">
+ ${vd?`<button class="card rain" data-go="map"><h2>${vd[0]}</h2><p>${vd[1]}</p><div class="bars">${cs.slice(1).map(x=>`<i style="height:${x.wet?Math.max(10,Math.sqrt(x.r/mx)*100):x.p>.2?5:0}%"></i>`).join('')}</div><div class="ticks">${[1,16,31,46,60].map(k=>`<span>${hm(cs[k].t)}</span>`).join('')}</div></button>`:''}
+ <div class="card hours"><p class="say">${esc(say)}</p><div class="x"><div class="hrow">${hrs}</div></div></div>
+ <div class="card ten"><h3>${ds.length}-day forecast</h3>${rows}</div>
+ <div class="tiles">${NC&&NC.covered&&cs?`<button class="tile wide" data-go="map"><h3>Rain around you</h3><canvas id="mini" width="680" height="360" role="img" aria-label="Radar picture of rain within 150 kilometres"></canvas></button>`:''}${T.join('')}</div></div>
+ <p class="src">${S.model=='mix'?esc(F.note||''):`Forecast by ${esc(M[S.model].name)}.`}${S.model=='meteoblue'?` <a href="${mbLink()}">See it on meteoblue</a>`:''}</p>`;
+ if($('#mini'))miniRadar()}
+function paintSky(a,b,kind,day,heavy){$('#sky').style.background=`linear-gradient(${a},${b})`;document.querySelector('meta[name=theme-color]').content=a;skyRun(kind,day,heavy)}
+/* the radar around the spot at this minute, with distance rings instead of a map */
+function miniRadar(){
+ const c=$('#mini'),x=c.getContext('2d'),W=c.width,Hh=c.height;paintNow(nowS(),WET);const km=NC.km*2*NN/CN,sw=300/km,sh=sw*Hh/W;
+ x.fillStyle='#0b1a2a66';x.fillRect(0,0,W,Hh);x.imageSmoothingEnabled=true;x.drawImage(ncv,CN/2-sw/2,CN/2-sh/2,sw,sh,0,0,W,Hh);const k=W/300;
+ x.strokeStyle='#ffffff66';x.lineWidth=2;x.fillStyle='#fff';x.font='500 24px Rubik,sans-serif';x.shadowColor='#000a';x.shadowBlur=6;for(const r of[25,75,125]){x.beginPath();x.arc(W/2,Hh/2,r*k,0,7);x.stroke();if(r<130)x.fillText(r+' km',W/2+r*k*(r<30?1:.9)+6,Hh/2+(r<30?8:-r*k*.36))}
+ x.beginPath();x.arc(W/2,Hh/2,9,0,7);x.fillStyle='#fff';x.fill();x.beginPath();x.arc(W/2,Hh/2,6,0,7);x.fillStyle='#0c66d0';x.fill();x.shadowBlur=0}
+$('#hm').addEventListener('click',e=>{const b=e.target.closest('[data-go],[data-day],[data-pg]');if(!b)return;if(b.dataset.go)openTab(b.dataset.go);else if(b.dataset.pg){const p=pages()[+b.dataset.pg];if(!same(p,S.spot))setSpot(p)}else{openTab('fc');const th=$(`#tsc th[data-d="${b.dataset.day}"]`);if(th)$('#tsc').scrollLeft=th.offsetLeft;$('.tbl').scrollIntoView({block:'center'})}});
+{let x0,y0,on=false;const el=$('#hm');el.addEventListener('touchstart',e=>{on=!e.target.closest('.x');x0=e.touches[0].clientX;y0=e.touches[0].clientY},{passive:true});
+ el.addEventListener('touchend',e=>{if(!on)return;const t=e.changedTouches[0],dx=t.clientX-x0,dy=t.clientY-y0;if(Math.abs(dx)<70||Math.abs(dy)>50)return;const p=pages(),i=p.findIndex(f=>same(f,S.spot)),n=p[i+(dx<0?1:-1)];if(n)setSpot(n)},{passive:true})}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)skyStop();else home()});
 /* ---------- navigation and dialogs ---------- */
-const TABS=[['fc','Forecast','<path d="M4 6h16M4 12h16M4 18h16M9 6v12M15 6v12"/>'],['map','Rain map','<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11z"/>'],['cmp','Models','<path d="M3 17c4 0 4-9 9-9s5 5 9 5M3 12c5 0 5 6 9 6s5-12 9-12"/>'],['ens','Certainty','<path d="M3 13c6-1 10-3 18-9M3 13c6 0 11 0 18 0M3 13c6 1 10 3 18 8"/>'],['snd','Sounding','<path d="M5 3v18h15M9 18l4-6-2-4 5-5"/>']];
+const TABS=[['home','Home','<path d="M7 17.500a4 4 0 0 1 .3-8 5.500 5.500 0 0 1 10.500 1.300 3.400 3.400 0 0 1-.6 6.700z"/>'],['fc','Forecast','<path d="M4 6h16M4 12h16M4 18h16M9 6v12M15 6v12"/>'],['map','Map','<path d="M12 3c4 5 6 7.500 6 11a6 6 0 0 1-12 0c0-3.500 2-6 6-11z"/>'],['cmp','Models','<path d="M3 17c4 0 4-9 9-9s5 5 9 5M3 12c5 0 5 6 9 6s5-12 9-12"/>'],['ens','Certainty','<path d="M3 13c6-1 10-3 18-9M3 13c6 0 11 0 18 0M3 13c6 1 10 3 18 8"/>'],['snd','Sounding','<path d="M5 3v18h15M9 18l4-6-2-4 5-5"/>']];
 $('#tabs').innerHTML=TABS.map(([k,n,p])=>`<button data-t="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>${n}</button>`).join('');
 function openTab(k){
  S.tab=k;document.body.dataset.tab=k;for(const[t]of TABS)$('#'+t).hidden=t!=k;$('#credit').hidden=k=='map';$$('#tabs button').forEach(b=>b.dataset.t==k?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
  if(k!='map')stop();scrollTo(0,0);
- if(k=='fc'&&F)meteogram();if(k=='map')openMap();if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd()}
+ if(k=='home')home();else{skyStop();document.querySelector('meta[name=theme-color]').content='#223d4d'}if(k=='fc'&&F)meteogram();if(k=='map'){openMap();if(mapReady&&frames[fi]?.k=='n')show(fi)}if(k=='cmp')CMP?renderCmp():loadCmp();if(k=='ens')ENSD?renderEns():loadEns();if(k=='snd')SND?renderSnd():loadSnd()}
 function setSpot(s){S.spot=s;store.set('spot',s);load()}
-function setModel(m){if(m==S.model)return;S.model=m;store.set('model',m);SND=null;loadFc()}
-const same=(a,b)=>a.lat==b.lat&&a.lon==b.lon;
+function setModel(m){if(m==S.model)return;S.model=m;SND=null;loadFc()}
 function places(l,t){$('#res').innerHTML=(l===S.favs?'<li><button class="go" data-gps>Use my location</button></li>':'')+l.map((p,i)=>`<li><button class="go" data-i="${i}">${esc(p.name)}<small>${esc(p.sub)}</small></button></li>`).join('')+(t?`<li><p class="mute" style="padding:12px 0">${t}</p></li>`:'');$('#res').onclick=e=>{const b=e.target.closest('button');if(!b)return;if('gps'in b.dataset)return gps(b);$('#dsearch').close();setSpot(l[+b.dataset.i])}}
 function gps(b){b.textContent='Finding you…';if(!navigator.geolocation)return b.textContent='Your browser does not share its location';navigator.geolocation.getCurrentPosition(p=>{$('#dsearch').close();setSpot({name:'My location',sub:'',lat:+p.coords.latitude.toFixed(4),lon:+p.coords.longitude.toFixed(4)})},()=>b.textContent='Location is blocked here. Search for your town instead.',{timeout:9000})}
 let qt;$('#q').oninput=e=>{clearTimeout(qt);const q=e.target.value.trim();if(q.length<2)return places(S.favs,S.favs.length?'':'Spots you star appear here.');qt=setTimeout(async()=>{try{const j=await get('geo',{name:q,count:10,language:'en'});if($('#q').value.trim()!=q)return;const r=(j.results||[]).map(x=>({name:x.name,sub:[x.admin1,x.country].filter(Boolean).join(', '),lat:x.latitude,lon:x.longitude}));places(r,r.length?'':'No place found with that name.')}catch(e){places([],esc(e.message))}},250)};
 $('#spot').onclick=()=>{$('#q').value='';places(S.favs,S.favs.length?'':'Spots you star appear here.');$('#dsearch').showModal();$('#q').focus()};
 $('#star').onclick=()=>{S.favs=S.favs.some(f=>same(f,S.spot))?S.favs.filter(f=>!same(f,S.spot)):[...S.favs,S.spot];store.set('favs',S.favs);head()};
 $('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#dset').showModal()};
+$('#mbk2').onclick=()=>{$('#dset').close();keyDialog()};
+$('#mbform').onsubmit=e=>{e.preventDefault();store.set('mbkey',$('#mbk').value.trim());store.set('mbc',{});$('#dkey').close();CMP=null;if(mbKey()){S.model='';setModel('meteoblue')}else if(S.model=='meteoblue')setModel('mix')};
 $('#units').onchange=e=>{S.u[e.target.id.slice(2)]=e.target.value;store.set('u',S.u);load()};
 $$('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close());$$('dialog').forEach(d=>d.onclick=e=>{if(e.target==d)d.close()});
 $('#tabs').onclick=e=>{const b=e.target.closest('button');if(b)openTab(b.dataset.t)};
 const pick=(id,f)=>$(id).addEventListener('click',e=>{const b=e.target.closest('[data-v]');if(b)f(b.dataset.v)});
-pick('#mchips',v=>{if(v!='+')return setModel(v);const cov=i=>CMP?!!CMP.by[i]:inReg(M[i].reg,S.spot.lat,S.spot.lon);$('#mlist').innerHTML=Object.keys(REG).map(r=>{const l=MODELS.filter(m=>m.reg==r&&cov(m.id));return l.length?`<li><b style="padding:14px 0 6px;font-weight:600">${REG[r]}</b></li>`+l.map(m=>`<li><button class="go" data-m="${m.id}">${esc(m.name)}<small>${esc(m.org)}, ${m.res}</small></button></li>`).join(''):''}).join('');$('#dmodels').showModal()});
+pick('#mchips',v=>{if(v=='~'){orderList();$('#dorder').showModal();return}if(v!='+')return setModel(v);const cov=i=>i=='mix'||i=='meteoblue'||(CMP?!!CMP.by[i]:covers(i));$('#mlist').innerHTML=Object.keys(REG).map(r=>{const l=MODELS.filter(m=>m.reg==r&&cov(m.id));return l.length?`<li><b style="padding:14px 0 6px;font-weight:600">${REG[r]}</b></li>`+l.map(m=>`<li><button class="go" data-m="${m.id}">${esc(m.name)}<small>${esc(m.org)}, ${m.res}</small></button></li>`).join(''):''}).join('');$('#dmodels').showModal()});
 $('#mlist').onclick=e=>{const b=e.target.closest('[data-m]');if(b){$('#dmodels').close();setModel(b.dataset.m)}};
 pick('#profs',v=>{S.prof=v;store.set('prof',v);profs();if(F)table()});
 pick('#step',v=>{const x=$('#tsc').scrollLeft,o=S.step;S.step=+v;mark($('#step'),v);if(F){table();$('#tsc').scrollLeft=x*o/S.step}});
@@ -573,11 +713,11 @@ pick('#echips',v=>{S.ens=v;store.set('ens',v);loadEns()});
 $('#sndr').oninput=renderSnd;
 $('#cast').onclick=e=>{const b=e.target.closest('[data-v]');if(b){castView=b.dataset.v;renderCast()}if(e.target.id=='tomap')openTab('map')};
 pick('#msegs',v=>{stop();show(+v)});
-pick('#mapchips',v=>{mapM=v;store.set('mapM',v);mapChips();if(map&&mapReady)loadFrames()});
+pick('#mapchips',v=>{mapM=v;store.set('mapM2',v);mapChips();if(map&&mapReady)loadFrames()});
 $('#fr').oninput=e=>{stop();show(+e.target.value)};$('#play').onclick=()=>playing?stop():frames.length&&play();
-$('#msg').onclick=e=>{if(e.target.id=='retry'){S.demo=false;mem.clear();msg('');load()}if(e.target.id=='godemo'){S.demo=true;load()}};
+$('#msg').onclick=e=>{if(e.target.id=='retry'){S.demo=false;mem.clear();msg('');load()}if(e.target.id=='mbset')keyDialog();if(e.target.id=='godemo'){S.demo=true;load()}};
 let rw=innerWidth,rt;addEventListener('resize',()=>{if(innerWidth==rw)return;rw=innerWidth;clearTimeout(rt);rt=setTimeout(()=>openTabSoft(),150)});
-function openTabSoft(){if(S.tab=='fc')meteogram();if(S.tab=='cmp')renderCmp();if(S.tab=='ens')renderEns();if(S.tab=='snd')renderSnd()}
+function openTabSoft(){if(S.tab=='home')home();if(S.tab=='fc')meteogram();if(S.tab=='cmp')renderCmp();if(S.tab=='ens')renderEns();if(S.tab=='snd')renderSnd()}
 /* fetch everything again after 30 minutes, on return or while the app stays open; the spot, tab and scroll position are kept */
 let seen=nowS();const refresh=()=>{if(document.hidden||S.demo||playing||nowS()-seen<1800||$('dialog[open]'))return;seen=nowS();mem.clear();const x=$('#tsc').scrollLeft,y=scrollY;load(true).then(()=>{$('#tsc').scrollLeft=x;scrollTo(0,y);if(map&&mapReady)loadFrames()})};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else refresh()});setInterval(refresh,60000);
@@ -602,4 +742,4 @@ function demo(host,q){
 let ask=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('#install').hidden=false});addEventListener('appinstalled',()=>$('#install').hidden=true);
 $('#install').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('#install').hidden=true};
 
-openTab('fc');load();
+openTab('home');load();

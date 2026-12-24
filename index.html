@@ -12,7 +12,7 @@
 <meta name="apple-mobile-web-app-title" content="Millibar">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23223d4d'/%3E%3Cpath d='M16 5c5 7 7 10 7 14a7 7 0 0 1-14 0c0-4 2-7 7-14z' fill='%2319e3b1'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@300;400;500;600&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#15232c);--ink:light-dark(#152c39,#e9f1f4);--mute:light-dark(#566d79,#9db2bd);--line:light-dark(#dfe7eb,#2a3d49);--soft:light-dark(#f1f5f7,#1d2f3a);--head:light-dark(#223d4d,#0e1a21);--mint:#19e3b1;--blue:light-dark(#0c66d0,#6fb3ff);--red:light-dark(#c62f2f,#ff8a7a);--night:light-dark(#e6edf1,#101b22);--nav:60px}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -155,7 +155,7 @@ dialog::backdrop{background:#0009}
 @media(min-width:700px){dialog{margin:auto;border-radius:18px}}
 dialog .in{padding:18px 18px 28px}
 dialog .row{margin-bottom:12px;flex-wrap:nowrap}
-#q{width:100%;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:0 14px;font-size:17px}
+#q,#mbk{width:100%;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:0 14px;font-size:17px}
 .list{list-style:none;margin:10px 0 0;padding:0}
 .list li{display:flex;border-bottom:1px solid var(--line)}
 .list button.go{flex:1;text-align:left;padding:10px 0;min-height:50px;font-size:16px;line-height:1.25}
@@ -163,9 +163,49 @@ dialog .row{margin-bottom:12px;flex-wrap:nowrap}
 .set{display:grid;gap:14px}
 .set label{display:flex;justify-content:space-between;align-items:center;gap:12px}
 .set select{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 10px}
+
+#sky{position:fixed;inset:0;z-index:-1;display:none}#skyc{width:100%;height:100%;display:block}
+body[data-tab=home]{background:none;color:#fff}html:has(body[data-tab=home]){background:#1b2c40}
+body[data-tab=home] #sky{display:block}
+body[data-tab=home] header{background:none}body[data-tab=home] #sname{opacity:0}
+body[data-tab=home] nav{background:#0d1a2b;border-color:#ffffff1f}body[data-tab=home] nav button{color:#b9c6d6}body[data-tab=home] nav [aria-current=page]{color:#fff}
+body[data-tab=home] #msg{color:#152c39;background:#fff3cd}body[data-tab=home] #msg .q{background:#fff;color:#152c39}
+body[data-tab=home] #credit{color:#ffffffc7;font-size:13px;max-width:980px}body[data-tab=home] #credit a,.src a{color:#fff}
+#hm{max-width:980px;margin:auto;padding:0 16px}
+.hero{text-align:center;padding:8px 0 30px;font-size:19px;line-height:1.3;text-shadow:0 1px 8px #0003}
+.hero h1{font-size:32px;font-weight:400;margin:0;line-height:1.15}
+.hero .ht{font-size:104px;font-weight:300;line-height:1.02;letter-spacing:-4px;padding-left:.18em}
+.hero .hc{font-size:20px;font-weight:500}
+.dots{display:flex;justify-content:center;margin-top:6px}.dots button{width:28px;height:36px;display:grid;place-items:center}.dots button::after{content:"";width:8px;height:8px;border-radius:50%;background:#fff;opacity:.4}.dots [aria-current]::after{opacity:1}
+.hg{display:grid;gap:12px}
+.card,.tile{background:#0b1f3a52;border:1px solid #ffffff1c;border-radius:18px;padding:14px 16px;text-align:left;color:#fff;width:100%;display:block}
+.card h3,.tile h3{margin:0;font-size:14px;font-weight:500;color:#ffffffc7;line-height:1.3}
+.rain h2{font-size:20px}.rain p{font-size:15px;color:#ffffffd9;margin:2px 0 10px}.rain .bars{height:40px}.rain .bars i{background:#8fd0ff}.rain .ticks{color:#ffffffc7}
+.say{font-size:15px;line-height:1.4;padding-bottom:11px;border-bottom:1px solid #ffffff2b}
+.hours{padding-right:0}.hours .say{margin-right:16px}
+.hrow{display:flex;gap:4px;padding:12px 16px 0 0}.hrow div{flex:0 0 58px;text-align:center;font-size:15px}.hrow span{font-weight:500}.hrow svg{width:36px;height:36px;margin:5px auto 0}
+.hrow em,.ten em{font-style:normal;color:#9fdcff;font-size:13px;font-weight:500;display:block;height:19px;line-height:19px;white-space:nowrap}.hrow b{font-size:19px;font-weight:500}.hrow .sm{font-size:14px;line-height:27px;display:inline-block}
+.ten button{display:grid;grid-template-columns:54px 62px 40px 1fr 40px;align-items:center;gap:6px;width:100%;min-height:54px;border-top:1px solid #ffffff22;color:#fff;font-size:18px;font-weight:500;text-align:left}
+.ten h3{padding-bottom:9px}.ten i{font-style:normal;text-align:center}.ten i svg{width:32px;height:32px;margin:auto}.ten i em{margin-top:-4px;height:16px;line-height:16px}
+.ten s{text-decoration:none;color:#ffffffb8;text-align:right}.ten strong{font-weight:500;text-align:right}
+.ten u{position:relative;height:6px;border-radius:3px;background:#0003;display:block;text-decoration:none}.ten u u{position:absolute;top:0;bottom:0;height:auto}.ten u b{position:absolute;top:-1px;width:8px;height:8px;border-radius:50%;background:#fff;box-shadow:0 0 0 3px #1b3350;transform:translateX(-50%)}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-content:start}
+.tile{min-height:158px;display:flex;flex-direction:column}.tile .big{font-size:35px;line-height:1.15;margin-top:4px}.tile small{font-size:19px}.tile .sub{font-size:14px;line-height:1.35;margin-top:auto;padding-top:8px}
+.wide{grid-column:1/-1}.wide canvas{width:100%;border-radius:12px;margin-top:9px;display:block}
+.gb{height:6px;border-radius:3px;position:relative;margin-top:12px}.gb i{position:absolute;top:-2px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #1b3350;transform:translateX(-50%)}
+.cmp{width:118px;height:118px;margin:2px auto -4px}.cmp text{fill:#fff;font:500 12px Rubik,sans-serif;text-anchor:middle}.cmp .v{font-size:22px}
+.arc{width:100%;max-height:66px;margin-top:6px}.moon{width:78px;height:78px;margin:10px auto 0}
+.src{font-size:14px;line-height:1.45;color:#ffffffd0;padding-top:16px}
+@media(min-width:900px){.hg{grid-template-columns:repeat(4,minmax(0,1fr))}.rain,.hours{grid-column:1/-1}.tiles{display:contents}.ten{grid-column:span 2;grid-row:span 3}.wide{grid-column:span 2}}
+@media(max-width:359px){.ten button{grid-template-columns:48px 54px 34px 1fr 34px;font-size:16px}}
+.ord li{align-items:center;gap:10px;min-height:56px;background:var(--bg);position:relative}.ord span{flex:1;line-height:1.2}
+.grip{width:44px;height:48px;display:grid;place-items:center;touch-action:none;color:var(--mute);cursor:grab}.grip svg{width:24px;height:24px}
+.ord .drag{z-index:2;box-shadow:0 4px 18px #0005;border-radius:10px;cursor:grabbing}.pm{height:44px;padding:0 12px;color:var(--blue)}
+nav button{padding:0;letter-spacing:-.1px}
 </style>
 </head>
-<body data-tab="fc">
+<body data-tab="home">
+<div id="sky"><canvas id="skyc"></canvas></div>
 <header><div class="wrap">
  <div class="top">
   <button id="spot" aria-label="Change location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.500 5.500"/></svg><span id="sname">Utrecht</span></button>
@@ -178,7 +218,8 @@ dialog .row{margin-bottom:12px;flex-wrap:nowrap}
 </div></header>
 <div id="msg" role="status" hidden></div>
 <main>
-<section id="fc">
+<section id="home"><div id="hm"></div></section>
+<section id="fc" hidden>
  <div class="x"><div class="chips" id="mchips"></div></div>
  <div class="x"><div class="days" id="days"></div></div>
  <div class="x"><div class="chips sm" id="profs"></div></div>
@@ -216,7 +257,11 @@ dialog .row{margin-bottom:12px;flex-wrap:nowrap}
 <nav aria-label="Views"><div id="tabs"></div></nav>
 <dialog id="dsearch"><div class="in"><div class="row"><h2>Choose a spot</h2><button class="btn q" data-close>Close</button></div><input id="q" type="search" placeholder="City, village or postcode" autocomplete="off" aria-label="Search for a place"><ul class="list" id="res"></ul></div></dialog>
 <dialog id="dmodels"><div class="in"><div class="row"><h2>All models</h2><button class="btn q" data-close>Close</button></div><ul class="list" id="mlist"></ul></div></dialog>
-<dialog id="dset"><div class="in"><div class="row"><h2>Units</h2><button class="btn q" data-close>Done</button></div><div class="set" id="units"></div></div></dialog>
+<dialog id="dorder"><div class="in"><div class="row"><h2>Order of models</h2><button class="btn q" data-close>Done</button></div><p class="mute" style="margin-bottom:6px">Drag the lines on the left. The first ones show first on the Forecast tab.</p><ul class="list ord" id="olist"></ul><h3 style="margin:22px 0 0;font-size:16px;font-weight:600">Not shown</h3><ul class="list ord" id="orest"></ul><button class="btn q" data-reset style="margin-top:18px">Back to the standard order</button></div></dialog>
+<dialog id="dkey"><div class="in"><div class="row"><h2>Connect meteoblue</h2><button class="btn q" data-close>Close</button></div>
+<p>meteoblue is not open data, so it needs your own free key. It lasts a year and is for personal use.</p><ol style="padding-left:20px;margin:10px 0"><li>Make a free account at <a href="https://www.meteoblue.com/" target="_blank" rel="noopener">meteoblue.com</a>.</li><li>Open your account overview, then Weather API, and copy the key.</li><li>Paste it here. If it asks for a "shared secret", leave that off.</li></ol>
+<form id="mbform" class="set"><input id="mbk" type="password" autocomplete="off" spellcheck="false" placeholder="Your meteoblue key" aria-label="meteoblue key"><button class="btn">Save and use</button></form><p class="mute" style="margin-top:12px">The key stays in this browser and is only sent to meteoblue. To stay inside the free limit, the app asks for a new forecast at most every 8 hours per place. Save an empty box to remove the key.</p></div></dialog>
+<dialog id="dset"><div class="in"><div class="row"><h2>Units</h2><button class="btn q" data-close>Done</button></div><div class="set" id="units"></div><button class="btn q" id="mbk2" style="margin-top:20px">meteoblue key</button></div></dialog>
 <script type="module" src="app.js"></script>
 </body>
 </html>
