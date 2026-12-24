@@ -53,7 +53,7 @@ const ENS=[['ecmwf_ifs025_ensemble','ECMWF IFS'],['ecmwf_aifs025_ensemble','ECMW
 const POOL=ENS.slice(0,8).map(e=>e[0]);
 
 /* ---------- state ---------- */
-const S={spot:store.get('spot',{name:'Utrecht',sub:'The Netherlands',lat:52.0908,lon:5.1222}),favs:store.get('favs',[]),model:store.get('model','best_match'),step:store.get('step',3),prof:store.get('prof','main'),mr:store.get('mr',3),tab:'fc',cm:'rain',cv:'d',ens:store.get('ens','ecmwf_ifs025_ensemble'),u:{t:'c',w:'kmh',p:'mm',...store.get('u',{})},demo:false};
+const S={spot:store.get('spot',{name:'Utrecht',sub:'The Netherlands',lat:52.0908,lon:5.1222}),favs:store.get('favs',[]),model:store.get('model','best_match'),step:1,prof:store.get('prof','main'),mr:store.get('mr',3),tab:'fc',cm:'rain',cv:'d',ens:store.get('ens','ecmwf_ifs025_ensemble'),u:{t:'c',w:'kmh',p:'mm',...store.get('u',{})},demo:false};
 if(!M[S.model])S.model='best_match';
 let off=-new Date().getTimezoneOffset()*60,F=null,AIR=null,SEA=null,CMP=null,ENSD=null,SND=null,SINGLE=null,gen=0;
 
@@ -211,7 +211,7 @@ async function scan(url){
   const key=p[i]<<16|p[i+1]<<8|p[i+2];let v=seenCol.get(key);if(v===undefined){let bd=1e9;for(const t of TAB){const d=(t[0]-p[i])**2+(t[1]-p[i+1])**2+(t[2]-p[i+2])**2;if(d<bd){bd=d;v=t[3]+128*t[4]}}seenCol.set(key,v)}o[k]=v}
  return o}
 const mercY=la=>(1-Math.asinh(Math.tan(la*Math.PI/180))/Math.PI)/2,unY=y=>Math.atan(Math.sinh(Math.PI*(1-2*y)))*180/Math.PI;
-let NC=null,NCP=Promise.resolve(null),castView=store.get('cast','h'),M15=null;
+let NC=null,NCP=Promise.resolve(null),castView='h',M15=null;
 function track(fr,tm){
  const src=`${ncVel};${ncBack};${nowcastCore};onmessage=e=>{const r=nowcastCore(e.data.fr,e.data.tm,e.data.N);postMessage(r)}`;
  return new Promise(ok=>{const here=()=>setTimeout(()=>ok(nowcastCore(fr,tm,NN)),20);try{const w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})));w.onmessage=e=>{w.terminate();ok(e.data)};w.onerror=()=>{w.terminate();here()};w.postMessage({fr,tm,N:NN})}catch{here()}})}
@@ -564,14 +564,14 @@ const pick=(id,f)=>$(id).addEventListener('click',e=>{const b=e.target.closest('
 pick('#mchips',v=>{if(v!='+')return setModel(v);const cov=i=>CMP?!!CMP.by[i]:inReg(M[i].reg,S.spot.lat,S.spot.lon);$('#mlist').innerHTML=Object.keys(REG).map(r=>{const l=MODELS.filter(m=>m.reg==r&&cov(m.id));return l.length?`<li><b style="padding:14px 0 6px;font-weight:600">${REG[r]}</b></li>`+l.map(m=>`<li><button class="go" data-m="${m.id}">${esc(m.name)}<small>${esc(m.org)}, ${m.res}</small></button></li>`).join(''):''}).join('');$('#dmodels').showModal()});
 $('#mlist').onclick=e=>{const b=e.target.closest('[data-m]');if(b){$('#dmodels').close();setModel(b.dataset.m)}};
 pick('#profs',v=>{S.prof=v;store.set('prof',v);profs();if(F)table()});
-pick('#step',v=>{const x=$('#tsc').scrollLeft,o=S.step;S.step=+v;store.set('step',S.step);mark($('#step'),v);if(F){table();$('#tsc').scrollLeft=x*o/S.step}});
+pick('#step',v=>{const x=$('#tsc').scrollLeft,o=S.step;S.step=+v;mark($('#step'),v);if(F){table();$('#tsc').scrollLeft=x*o/S.step}});
 pick('#mrange',v=>{S.mr=+v;store.set('mr',S.mr);mark($('#mrange'),v);meteogram()});
 $('#days').onclick=e=>{const b=e.target.closest('[data-d]'),th=b&&$(`#tsc th[data-d="${b.dataset.d}"]`);if(th)$('#tsc').scrollTo({left:th.offsetLeft,behavior:'smooth'})};
 pick('#cmet',v=>{S.cm=v;renderCmp()});pick('#cview',v=>{S.cv=v;$('#cheat').scrollLeft=0;renderCmp()});
 $('#cheat').onclick=e=>{const b=e.target.closest('[data-m]');if(b&&b.dataset.m!=S.model){setModel(b.dataset.m);renderCmp();loadRuns()}};
 pick('#echips',v=>{S.ens=v;store.set('ens',v);loadEns()});
 $('#sndr').oninput=renderSnd;
-$('#cast').onclick=e=>{const b=e.target.closest('[data-v]');if(b){castView=b.dataset.v;store.set('cast',castView);renderCast()}if(e.target.id=='tomap')openTab('map')};
+$('#cast').onclick=e=>{const b=e.target.closest('[data-v]');if(b){castView=b.dataset.v;renderCast()}if(e.target.id=='tomap')openTab('map')};
 pick('#msegs',v=>{stop();show(+v)});
 pick('#mapchips',v=>{mapM=v;store.set('mapM',v);mapChips();if(map&&mapReady)loadFrames()});
 $('#fr').oninput=e=>{stop();show(+e.target.value)};$('#play').onclick=()=>playing?stop():frames.length&&play();
