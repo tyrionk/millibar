@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Millibar weather</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Multi-model weather: forecast tables, rain map, model comparison, ensembles and soundings.">
+<meta name="theme-color" content="#223d4d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23223d4d'/%3E%3Cpath d='M16 5c5 7 7 10 7 14a7 7 0 0 1-14 0c0-4 2-7 7-14z' fill='%2319e3b1'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#15232c);--ink:light-dark(#152c39,#e9f1f4);--mute:light-dark(#566d79,#9db2bd);--line:light-dark(#dfe7eb,#2a3d49);--soft:light-dark(#f1f5f7,#1d2f3a);--head:light-dark(#223d4d,#0e1a21);--mint:#19e3b1;--blue:light-dark(#0c66d0,#6fb3ff);--red:light-dark(#c62f2f,#ff8a7a);--night:light-dark(#e6edf1,#101b22);--nav:60px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Rubik,system-ui,sans-serif;overflow-x:clip;-webkit-text-size-adjust:100%}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--mint);outline-offset:2px}
+h2{font-size:20px;line-height:1.2;font-weight:600;margin:0}
+p{margin:0}a{color:var(--blue)}
+svg{display:block}
+.wrap{max-width:1240px;margin:auto;padding-inline:max(16px,env(safe-area-inset-left))}
+.x{overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}.x::-webkit-scrollbar{display:none}
+.mute{color:var(--mute);font-size:14px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+header{background:var(--head);color:#fff;padding-top:env(safe-area-inset-top)}
+.top{display:flex;align-items:center;gap:4px;height:56px}
+#spot{flex:1;display:flex;align-items:center;gap:8px;text-align:left;font-size:19px;font-weight:600;height:44px}
+#spot span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#spot svg{flex:none;width:18px;height:18px;opacity:.7}
+.ic{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:50%}
+.ic svg{width:23px;height:23px}
+.ic.on{color:var(--mint)}
+#now{display:grid;grid-template-columns:auto 1fr;gap:2px 18px;align-items:center;padding-block:4px 18px}
+#now .t{font-size:64px;font-weight:500;line-height:1;letter-spacing:-2px;display:flex;align-items:center;gap:10px}
+#now .t svg{width:62px;height:62px}
+#now .d{font-size:15px;line-height:1.4;color:#d5e3ea}
+#now .d b{color:#fff;font-weight:500;font-size:17px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:36px;border-bottom:1px solid #ffffff40}
+.bars i{flex:1;background:#5fb4ff;border-radius:2px 2px 0 0;min-height:0}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:#b7cbd5;margin-top:3px}
+#cast:not(:empty){padding:14px 0 16px;border-top:1px solid #ffffff2e;display:grid;gap:12px}
+#cast h2{font-size:23px}#cast .five p{font-size:15px;color:#d5e3ea;margin-top:3px}
+.five{display:grid;gap:12px}
+.cells{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+.cells div{background:#ffffff1c;border-radius:9px;text-align:center;padding:7px 0 6px;font-size:13px;line-height:1.3}
+.cells b{display:block;font-size:16px;font-weight:600}
+.crow{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#cv{background:#ffffff1c}#cv [aria-pressed=true]{background:#fff;color:#152c39}
+.lnk{height:44px;color:var(--mint);font-size:15px;text-decoration:underline;text-underline-offset:3px}
+.cf{font-size:13px;line-height:1.45;color:#b7cbd5}
+@media(min-width:760px){#now{grid-template-columns:auto 1fr;gap:2px 32px}.five{grid-template-columns:1fr 1fr;align-items:center}}
+body:not([data-tab=fc]) :is(#now,#cast){display:none}
+
+#msg{background:light-dark(#fff3cd,#4a3c10);padding:12px 0;font-size:15px}
+#msg .wrap{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#msg p{flex:1 1 220px}
+.btn{height:44px;padding:0 16px;border-radius:22px;background:var(--mint);color:#07281f;font-weight:500;white-space:nowrap}
+.btn.q{background:var(--soft);color:var(--ink)}
+.chips{display:flex;gap:8px;padding:12px max(16px,env(safe-area-inset-left));max-width:1240px;margin:auto}
+.chips button{flex:none;height:40px;padding:0 15px;border-radius:20px;background:var(--soft);font-size:15px;white-space:nowrap}
+.chips button[aria-pressed=true]{background:var(--blue);color:light-dark(#fff,#06203c);font-weight:500}
+.chips.sm{padding-block:0 12px}
+.seg{display:inline-flex;background:var(--soft);border-radius:20px;padding:3px}
+.seg button{height:38px;padding:0 14px;border-radius:19px;font-size:15px}
+.seg button[aria-pressed=true]{background:var(--bg);font-weight:500;box-shadow:0 1px 3px #0003}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px 14px;flex-wrap:wrap}
+section>.band{padding-block:22px;border-top:8px solid var(--soft)}
+.load{padding:36px 16px;text-align:center;color:var(--mute)}
+
+.days{display:flex;gap:6px;padding:0 16px 14px;max-width:1240px;margin:auto}
+.days button{flex:1 0 66px;padding:8px 2px 0;border-radius:12px;background:var(--soft);text-align:center;font-size:13px;line-height:1.3;overflow:hidden}
+.days svg{width:34px;height:34px;margin:2px auto}
+.days b{font-weight:600;font-size:15px}
+.days .mm{display:block;margin-top:6px;padding:3px 0;font-size:13px}
+
+.tbl{display:flex;border-block:1px solid var(--line)}
+.lab{flex:none;width:104px;font-size:13px;line-height:1.1;border-right:1px solid var(--line);background:var(--bg);z-index:1}
+.lab div{height:34px;display:flex;flex-direction:column;justify-content:center;padding-left:12px;border-bottom:1px solid var(--line)}
+.lab small{color:var(--mute);font-size:13px}
+.lab .h0{height:28px;border:0}.lab .h1{height:26px}.lab .hi{height:42px}
+#tsc{flex:1;overflow-x:auto;overscroll-behavior-x:contain}
+#tsc table{border-collapse:separate;border-spacing:0;font-size:14px}
+#tsc td,#tsc th{padding:0;text-align:center;height:34px;width:38px;min-width:38px;border-bottom:1px solid var(--line);font-weight:400}
+#tsc .dh th{height:28px;border-bottom:0;text-align:left;border-left:1px solid var(--line)}
+#tsc .dh span{position:sticky;left:0;padding:0 10px;font-weight:600;font-size:14px;white-space:nowrap}
+#tsc .hh th{height:26px;font-size:13px;color:var(--mute)}
+#tsc .im td{height:42px}#tsc .im svg{width:32px;height:32px;margin:auto}
+#tsc td.d,#tsc th.d{border-left:1px solid light-dark(#b9c8d0,#466070)}
+#tsc .n{background:var(--night)}
+#tsc .ar svg{width:18px;height:18px;margin:auto}
+
+.meteo{position:relative;touch-action:pan-y;margin-top:12px}
+.meteo svg text{font:13px Rubik,sans-serif;fill:var(--mute)}
+.meteo svg .tt{fill:var(--ink);font-weight:500}
+.read{min-height:42px;font-size:14px;line-height:1.5;margin-top:8px;font-variant-numeric:tabular-nums}
+.read b{font-weight:600}
+.key{display:inline-block;width:14px;height:4px;border-radius:2px;vertical-align:middle;margin:0 5px 2px 0}
+.sun{display:flex;gap:12px 28px;flex-wrap:wrap;margin-top:12px;font-size:15px}
+.sun b{display:block;font-size:20px;font-weight:500}
+.alerts{list-style:none;margin:0;padding:0}
+.alerts li{padding:9px 0;border-bottom:1px solid var(--line);display:flex;gap:12px;font-size:15px}
+.alerts b{font-weight:600;flex:0 0 118px}
+
+#map{position:relative;height:calc(100dvh - 56px - var(--nav) - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:420px;background:light-dark(#dfe6e8,#1b2830);overflow:hidden}
+#gl{position:absolute;inset:0}
+.mtop{position:absolute;inset:0 0 auto;z-index:2;pointer-events:none}
+.mtop>*{pointer-events:auto}
+.mtop .chips button{background:light-dark(#fff,#1d2f3a);box-shadow:0 1px 5px #0004}
+.mtop .chips button[aria-pressed=true]{background:var(--blue)}
+.mbot{position:absolute;left:10px;right:10px;bottom:10px;z-index:2;background:light-dark(#fffffff2,#15232cf2);border-radius:16px;padding:10px 12px;box-shadow:0 2px 12px #0004;max-width:720px;margin:auto}
+.mbot .row{flex-wrap:nowrap}
+#play{width:48px;height:48px;border-radius:50%;background:var(--mint);color:#07281f;display:grid;place-items:center;flex:none}
+#play svg{width:22px;height:22px}
+#ft{flex:1;line-height:1.25;font-size:14px}#ft b{display:block;font-size:18px;font-weight:600}
+input[type=range]{width:100%;height:36px;accent-color:light-dark(#0c66d0,#6fb3ff);margin:4px 0 0}
+#mcast{font-size:14px;line-height:1.35;font-weight:500;margin-bottom:8px}#mcast:empty{display:none}
+#msegs{display:flex;margin-bottom:8px}#msegs button{flex:1;padding:0 4px;font-size:14px}
+#leg{display:flex;font-size:13px;height:20px;border-radius:5px;overflow:hidden;text-align:center;line-height:20px}
+#leg span{flex:1}
+.pop{font-size:15px;color:#152c39;line-height:1.35}.pop b{font-size:20px;display:block;font-weight:600}.pop button{height:40px;margin-top:6px;color:#0c66d0;font-weight:500}
+.maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:262px!important}
+
+.heat{border-collapse:separate;border-spacing:2px;font-size:14px;width:100%}
+.heat th,.heat td{height:34px;padding:0 3px;text-align:center;font-weight:400;border-radius:5px;min-width:44px;white-space:nowrap}
+.heat.h th,.heat.h td{min-width:34px;font-size:13px}
+.heat thead th{height:38px;line-height:1.15;font-size:13px;color:var(--mute)}
+.heat .name{position:sticky;left:0;background:var(--bg);text-align:left;min-width:138px;max-width:138px;z-index:1;padding:0 6px 0 0;border-radius:0}
+.heat .name button{width:100%;height:34px;text-align:left;line-height:1.1;font-size:14px;overflow:hidden;text-overflow:ellipsis}
+.heat .name small{color:var(--mute);font-size:13px;display:block}
+.heat .sel .name button{color:var(--blue);font-weight:600}
+.heat .sum td,.heat .sum th{font-weight:600}
+.heat .grp th{height:30px;text-align:left;font-weight:600;font-size:14px;padding-top:6px}
+.heat td.o{color:var(--mute)}
+
+nav{position:fixed;inset:auto 0 0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav div{display:flex;max-width:720px;margin:auto}
+nav button{flex:1;height:var(--nav);font-size:13px;color:var(--mute);display:grid;place-content:center;justify-items:center;gap:3px}
+nav svg{width:24px;height:24px}
+nav [aria-current=page]{color:var(--blue);font-weight:500}
+main{padding-bottom:calc(var(--nav) + env(safe-area-inset-bottom))}
+body:not([data-tab=map]) main{padding-bottom:calc(var(--nav) + 24px + env(safe-area-inset-bottom))}
+
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(560px,100%);max-width:100%;max-height:88dvh;margin:auto auto 0;border-radius:18px 18px 0 0;overflow:auto}
+dialog::backdrop{background:#0009}
+@media(min-width:700px){dialog{margin:auto;border-radius:18px}}
+dialog .in{padding:18px 18px 28px}
+dialog .row{margin-bottom:12px;flex-wrap:nowrap}
+#q{width:100%;height:48px;border-radius:12px;border:1px solid var(--line);background:var(--soft);padding:0 14px;font-size:17px}
+.list{list-style:none;margin:10px 0 0;padding:0}
+.list li{display:flex;border-bottom:1px solid var(--line)}
+.list button.go{flex:1;text-align:left;padding:10px 0;min-height:50px;font-size:16px;line-height:1.25}
+.list small{display:block;color:var(--mute);font-size:14px}
+.set{display:grid;gap:14px}
+.set label{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.set select{height:44px;border-radius:10px;border:1px solid var(--line);background:var(--soft);padding:0 10px}
+</style>
+</head>
+<body data-tab="fc">
+<header><div class="wrap">
+ <div class="top">
+  <button id="spot" aria-label="Change location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.500 5.500"/></svg><span id="sname">Utrecht</span></button>
+  <button class="ic" id="star" aria-label="Save this spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.800 5.900 6.400.8-4.700 4.400 1.200 6.400L12 17.400l-5.700 3.100 1.200-6.400L2.800 9.700l6.400-.8z"/></svg></button>
+  <button class="ic" id="gear" aria-label="Units and settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg></button>
+ </div>
+ <div id="now"></div>
+ <div id="cast" aria-live="polite"></div>
+</div></header>
+<div id="msg" role="status" hidden></div>
+<main>
+<section id="fc">
+ <div class="x"><div class="chips" id="mchips"></div></div>
+ <div class="x"><div class="days" id="days"></div></div>
+ <div class="x"><div class="chips sm" id="profs"></div></div>
+ <div class="tbl"><div class="lab" id="lab"></div><div id="tsc" tabindex="0" aria-label="Forecast table, scroll sideways"></div></div>
+ <div class="wrap"><div class="row" style="padding-block:12px 18px"><p class="mute" id="minfo" style="flex:1 1 220px"></p><div class="seg" id="step"><button data-v="1">1 hour</button><button data-v="3">3 hours</button></div></div></div>
+ <div class="band"><div class="wrap"><h2>Watch out for</h2><ul class="alerts" id="alerts"></ul><p class="mute" style="margin-top:8px">Read from the selected model. These are not official warnings.</p></div></div>
+ <div class="band"><div class="wrap"><div class="row"><h2>Meteogram</h2><div class="seg" id="mrange"><button data-v="3">3 days</button><button data-v="7">7 days</button><button data-v="14">14 days</button></div></div><div class="read" id="mread"></div><div class="meteo" id="meteo"></div></div></div>
+ <div class="band"><div class="wrap"><h2>Sun and moon</h2><div class="sun" id="sun"></div></div></div>
+</section>
+<section id="map" hidden>
+ <div id="gl"></div>
+ <div class="mtop"><div class="x"><div class="chips" id="mapchips"></div></div></div>
+ <div class="mbot"><p id="mcast"></p><div class="row"><button id="play" aria-label="Play"></button><div id="ft" aria-live="off"><b>Loading map</b></div></div><input type="range" id="fr" min="0" max="0" value="0" aria-label="Map time"><div class="seg" id="msegs"></div><div id="leg"></div></div>
+</section>
+<section id="cmp" hidden>
+ <div class="wrap" style="padding-top:18px"><h2 id="cmph">Every model, side by side</h2><p class="mute" id="cmps" style="margin-top:4px"></p></div>
+ <div class="x"><div class="chips" id="cmet"></div></div>
+ <div class="wrap"><div class="read" id="cread"></div><div class="meteo" id="cchart"></div>
+ <div class="row" style="margin:16px 0 8px"><p class="mute" style="flex:1 1 200px">Tap a model to highlight it here and use it on the Forecast tab.</p><div class="seg" id="cview"><button data-v="d">By day</button><button data-v="h">Next 48 h</button></div></div>
+ <div class="x" id="cheat"></div></div>
+ <div class="band" style="margin-top:22px"><div class="wrap"><h2>Is the forecast still shifting?</h2><p class="mute" id="runs-s" style="margin:4px 0 10px"></p><div class="x" id="runs"></div></div></div>
+</section>
+<section id="ens" hidden>
+ <div class="wrap" style="padding-top:18px"><h2>How sure is it?</h2><p class="mute" id="ens-s" style="margin-top:4px"></p></div>
+ <div class="x"><div class="chips" id="echips"></div></div>
+ <div class="wrap" id="ebody"></div>
+</section>
+<section id="snd" hidden>
+ <div class="wrap" style="padding-top:18px"><h2>Sounding</h2><p class="mute" id="snd-s" style="margin-top:4px"></p>
+ <div class="row" style="flex-wrap:nowrap;margin-top:6px"><b id="sndt" style="font-weight:600;flex:0 0 96px"></b><input type="range" id="sndr" min="0" max="71" value="0" aria-label="Sounding time"></div>
+ <div class="meteo" id="skew"></div><div class="sun" id="idx"></div></div>
+</section>
+<p class="mute wrap" id="credit" style="padding-top:26px">Forecast data by <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0) from the national weather services named above. Radar by <a href="https://www.rainviewer.com/">RainViewer</a>. Map by <a href="https://openfreemap.org/">OpenFreeMap</a>, © OpenMapTiles, data © OpenStreetMap. Air quality from CAMS. Personal, non-commercial use.</p>
+</main>
+<nav aria-label="Views"><div id="tabs"></div></nav>
+<dialog id="dsearch"><div class="in"><div class="row"><h2>Choose a spot</h2><button class="btn q" data-close>Close</button></div><input id="q" type="search" placeholder="City, village or postcode" autocomplete="off" aria-label="Search for a place"><ul class="list" id="res"></ul></div></dialog>
+<dialog id="dmodels"><div class="in"><div class="row"><h2>All models</h2><button class="btn q" data-close>Close</button></div><ul class="list" id="mlist"></ul></div></dialog>
+<dialog id="dset"><div class="in"><div class="row"><h2>Units</h2><button class="btn q" data-close>Done</button></div><div class="set" id="units"></div></div></dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
