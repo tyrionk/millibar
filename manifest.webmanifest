@@ -1,1 +1,37 @@
-{"name":"Millibar weather","short_name":"Millibar","start_url":"./","display":"standalone","background_color":"#223d4d","theme_color":"#223d4d","icons":[{"src":"icon-192.png","sizes":"192x192","type":"image/png","purpose":"any maskable"},{"src":"icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}]}
+{
+ "id": "./",
+ "scope": "./",
+ "name": "Millibar weather",
+ "short_name": "Millibar",
+ "start_url": "./",
+ "display": "standalone",
+ "background_color": "#223d4d",
+ "theme_color": "#223d4d",
+ "icons": [
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "maskable"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "description": "Forecast, rain radar by the minute and every weather model side by side."
+}

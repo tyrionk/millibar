@@ -598,4 +598,8 @@ function demo(host,q){
  const dd=Array.from({length:days},(_,i)=>t0+i*D),i=Math.floor((nowS()-t0)/H),cur={};for(const v of(q.current||'').split(','))if(v)cur[v]=val(v,i,'',.8);
  return{utc_offset_seconds:o,hourly,current:cur,minutely_15:{time:Array.from({length:24},(_,k)=>Math.floor(nowS()/900)*900+k*900),precipitation:Array.from({length:24},(_,k)=>k>5&&k<15?+(.9*Math.sin((k-5)/10*3.140)).toFixed(2):0)},daily:{time:dd,sunrise:dd.map(t=>t+8.750*H),sunset:dd.map((t,k)=>t+16.500*H+k*50),moonrise:dd.map(t=>t+15*H),moonset:dd.map(t=>t+8*H),moon_phase:dd.map((_,k)=>(.52+k/29.5)%1)}}}
 
+/* Chrome offers this only when the site can be installed and isn't yet; installed, it opens without the browser bar */
+let ask=null;addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;$('#install').hidden=false});addEventListener('appinstalled',()=>$('#install').hidden=true);
+$('#install').onclick=async()=>{if(!ask)return;ask.prompt();await ask.userChoice;ask=null;$('#install').hidden=true};
+
 openTab('fc');load();

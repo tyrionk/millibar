@@ -7,6 +7,9 @@
 <meta name="description" content="Multi-model weather: forecast tables, rain map, model comparison, ensembles and soundings.">
 <meta name="theme-color" content="#223d4d">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Millibar">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23223d4d'/%3E%3Cpath d='M16 5c5 7 7 10 7 14a7 7 0 0 1-14 0c0-4 2-7 7-14z' fill='%2319e3b1'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
@@ -36,6 +39,7 @@ header{background:var(--head);color:#fff;padding-top:env(safe-area-inset-top)}
 .ic{width:44px;height:44px;display:grid;place-items:center;flex:none;border-radius:50%}
 .ic svg{width:23px;height:23px}
 .ic.on{color:var(--mint)}
+#install{height:44px;font-size:15px;margin-right:4px}
 #now{display:grid;grid-template-columns:auto 1fr;gap:2px 18px;align-items:center;padding-block:4px 18px}
 #now .t{font-size:64px;font-weight:500;line-height:1;letter-spacing:-2px;display:flex;align-items:center;gap:10px}
 #now .t svg{width:62px;height:62px}
@@ -165,6 +169,7 @@ dialog .row{margin-bottom:12px;flex-wrap:nowrap}
 <header><div class="wrap">
  <div class="top">
   <button id="spot" aria-label="Change location"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5.500 5.500"/></svg><span id="sname">Utrecht</span></button>
+  <button class="btn" id="install" hidden>Install</button>
   <button class="ic" id="star" aria-label="Save this spot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="m12 3 2.800 5.900 6.400.8-4.700 4.400 1.200 6.400L12 17.400l-5.700 3.100 1.200-6.400L2.800 9.700l6.400-.8z"/></svg></button>
   <button class="ic" id="gear" aria-label="Units and settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.600"/><circle cx="8" cy="17" r="2.600"/></svg></button>
  </div>
