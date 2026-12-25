@@ -41,7 +41,7 @@ const MODELS=[
 ['chmi_aladin_cz_1km','ALADIN CZ','CHMI, Czechia','1 km','eu','chmi_aladin_cz_1km'],
 ['ncep_hrrr_conus','HRRR','NOAA, USA','3 km','na','ncep_hrrr_conus'],
 ['ncep_rrfs_conus','RRFS CONUS','NOAA, USA','3 km','na','ncep_rrfs_conus'],
-['ncep_rrfs_north_america','RRFS N. America','NOAA, USA','3 km','na','ncep_rrfs_north_america'],
+['ncep_rrfs_north_america','RRFS N. America','NOAA, USA','13 km','na','ncep_rrfs_north_america'],
 ['ncep_nbm_conus','NBM','NOAA blend','2.5 km','na','ncep_nbm_conus'],
 ['cmc_gem_rdps','GEM Regional','ECCC, Canada','10 km','na','cmc_gem_rdps_10km'],
 ['cmc_gem_hrdps','HRDPS','ECCC, Canada','2.5 km','na','cmc_gem_hrdps'],
@@ -526,6 +526,66 @@ function renderSnd(){
  const c=h.cape?.[i];it.push(['Storm potential',!ok(c)?null:c<100?'Very low':c<500?'Low':c<1500?'Moderate':'High']);
  $('#idx').innerHTML=it.filter(x=>x[1]).map(([a,b])=>`<div>${a}<b>${b}</b></div>`).join('')}
 
+/* ---------- guide: how to read the data, and every model explained ---------- */
+/* id: [covers, looks ahead, new run, native step, what it is, what to watch for]. Facts from Open-Meteo's and the services' own pages, Dec 2026. */
+const GUIDE={
+mix:['Everywhere','14 days here','With each model','1 hour','The app\'s own choice and its default. In the Netherlands it uses HARMONIE NL for the first 60 hours. After that, rain, temperature, humidity and cloud come from ECMWF AIFS, and wind and the rest from the Open-Meteo blend. Elsewhere it starts with AIFS straight away.','The hand-over after about 2.5 days can bring a small jump in rain.'],
+meteoblue:['Everywhere','7 days','Fetched at most every 8 hours here','1 hour','A Swiss service that weighs 10 to 20 models against weather station measurements. Its learning step covers temperature, dew point and wind.','Needs your own key. Rain is not part of the learning step they describe.'],
+best_match:['Everywhere','14 days here','With each model','1 hour','Open-Meteo\'s automatic pick: a detailed local model near you first, then global ones.','You can\'t see which model a number came from.'],
+ecmwf_ifs:['World','15 days','Every 6 hours','1 hour, 3 after 90 h, 6 after 6 days','Europe\'s main model. It calculates the weather from the laws of physics and is widely seen as the best of its kind.','At 9 km it can\'t place single showers.'],
+ecmwf_ifs025:['World','15 days','Every 6 hours','3 hours, 6 after 6 days','The same ECMWF model on a coarser grid. It is here for its upper-air data.','Prefer ECMWF IFS for weather at the ground.'],
+ncep_gfs_global:['World','16 days','Every 6 hours','1 hour, 3 after 5 days','The main American model, and the one behind many free weather apps.','In Europe it usually scores a little below ECMWF. Good as a second opinion.'],
+dwd_icon_global:['World','7.5 days','Every 6 hours','1 hour, 3 after 78 h','Germany\'s global model. A strong, independent check on ECMWF.','Single showers are too small for it.'],
+ukmo_global_deterministic_10km:['World','7 days','Every 6 hours','1 hour, 3 after 54 h, 6 after 6 days','The British global model, among the best worldwide.','The free data arrives about 4 hours late.'],
+meteofrance_arpege_world:['World','4 days','Every 6 hours','1 hour, 3 after 2 days','The French global model.','Coarse. In Europe use ARPEGE Europe.'],
+cmc_gem_gdps:['World','10 days','Every 12 hours','3 hours','Canada\'s global model.','Only two runs a day, so it can lag behind the others.'],
+jma_gsm:['World','11 days','Every 6 hours','6 hours','Japan\'s global model.','At 55 km it is the coarsest here. Use it for the broad pattern only.'],
+cma_grapes_global:['World','10 days','Every 6 hours','3 hours','China\'s global model.','Mostly useful as one more vote.'],
+ecmwf_aifs025_single:['World','15 days','Every 6 hours','6 hours','ECMWF\'s AI model. It learned from decades of past weather instead of calculating the physics. Its ensemble version beats the physics one on average for rain and temperature some days ahead.','It gives rain per 6 hours, so the exact hour isn\'t real. It is weaker on wind, and extremes are still an open question.'],
+ncep_aigfs025:['World','16 days','Every 6 hours','6 hours','The American AI model.','Rain per 6 hours only. Cloud is estimated, and it never shows fog or thunder.'],
+ncep_hgefs025_ensemble_mean:['World','10 days','Every 6 hours','6 hours','The average of many American runs, AI and physics together.','An average smooths out peaks: it shows light rain too often and heavy rain too rarely.'],
+dwd_aicon_global_native:['World','7.5 days, 5 for some runs','Every 6 hours','3 hours','Germany\'s AI model, on the same grid as ICON Global.','It gives only the basics: temperature, humidity, pressure, rain and wind.'],
+knmi_harmonie_arome_netherlands:['Netherlands and Belgium','2.5 days','Every hour','1 hour','The Dutch weather service\'s own detailed model. The first choice here for rain and temperature today and tomorrow.','It draws realistic showers, but can put them in the wrong town.'],
+knmi_harmonie_arome_europe:['Central and northern Europe','2.5 days','Every hour','1 hour','The same family as HARMONIE NL over a much larger area.','Coarser at 5.5 km. In the Netherlands use HARMONIE NL.'],
+dmi_harmonie_arome_europe:['Central and northern Europe','2.5 days','Every 3 hours','1 hour','A detailed model run together by several northern weather services and published by Denmark.','Closely related to KNMI\'s, so the two agreeing is not strong proof.'],
+dwd_icon_d2:['Germany and its neighbours','2 days','Every 3 hours','1 hour','Germany\'s detailed model. A good independent check on HARMONIE.','Stops after 2 days. Past that, use ICON-EU.'],
+dwd_icon_d2_ruc_native:['Germany and its neighbours','27 hours','Every hour','1 hour','ICON-D2 restarted every hour with the newest measurements. Made for showers in the coming hours.','No use beyond tomorrow.'],
+dwd_icon_eu:['Europe','5 days','Every 3 hours','1 hour, 3 after 78 h','Germany\'s model for Europe. Nice middle ground between detail and reach.','Not fine enough for single showers.'],
+meteofrance_arome_france_hd:['France and surroundings','2 days','Every 3 hours','1 hour','The most detailed French model.','Fewer kinds of data than AROME.'],
+meteofrance_arome_france:['France and surroundings','2 days','Every 3 hours','1 hour','France\'s detailed model for showers and storms.','The Netherlands is near the northern edge of its area, where a model is weaker.'],
+meteofrance_arpege_europe:['Europe','4 days','Every 6 hours','1 hour','The French model for Europe.','A useful extra vote for the next few days.'],
+ukmo_uk_deterministic_2km:['UK and Ireland','2 days','Every hour','1 hour','Britain\'s detailed model.','The free data arrives about 4 hours late.'],
+metno_nordic:['Nordic countries','2.5 days','Every hour','1 hour','Norway\'s forecast, corrected with recent measurements.','Only for the north.'],
+meteoswiss_icon_ch1:['Alps','33 hours','Every 3 hours','1 hour','The Swiss 1 km model, made for mountains and valleys.','Short reach.'],
+meteoswiss_icon_ch2:['Alps','5 days','Every 6 hours','1 hour','The Swiss 2 km model. Rare to see this much detail five days out.','Fine detail after day 2 is more guess than fact.'],
+italia_meteo_arpae_icon_2i:['Italy and southern Europe','3 days','Every 12 hours','1 hour','Italy\'s detailed model. The one to pick in Sicily.','Only two runs a day.'],
+geosphere_claef_austria:['Alps','2.5 days','Every 3 hours','1 hour','Austria\'s detailed model.','Only for the wider Alpine region.'],
+chmi_aladin_central_europe_2km:['Central Europe','3 days','Every 6 hours','1 hour','The Czech model for Central Europe.','Best near the middle of its area.'],
+chmi_aladin_cz_1km:['Czechia','3 days','Every 6 hours','1 hour','The Czech model at 1 km.','Only for Czechia.'],
+ncep_hrrr_conus:['United States','18 hours, 48 for some runs','Every hour','1 hour','America\'s rapid model for storms.','Due to be replaced by RRFS.'],
+ncep_rrfs_conus:['United States','3.5 days','Every 6 hours','1 hour','The newer American detailed model, meant to follow HRRR.','New, so less track record.'],
+ncep_rrfs_north_america:['North America','3.5 days','Every 6 hours','1 hour','RRFS over the whole continent on a coarser grid.','Use the CONUS version inside the United States.'],
+ncep_nbm_conus:['United States','11 days','Every hour','1 hour, 3 after 36 h, 6 after 8 days','Not a model but a statistical blend of many.','Smooths out extremes.'],
+cmc_gem_rdps:['North America','3.5 days','Every 6 hours','1 hour','Canada\'s regional model.','For broad patterns, not single showers.'],
+cmc_gem_hrdps:['Canada and the northern US','2 days','Every 6 hours','1 hour','Canada\'s detailed model.','Short reach.'],
+cmc_gem_hrdps_west:['Western Canada','2 days','Every 12 hours','1 hour','A 1 km version for the mountains.','Experimental.'],
+jma_msm:['Japan and Korea','4 days','Every 3 hours','1 hour','Japan\'s detailed model. The one to pick in Japan or South Korea.','Only for that area.']};
+let gAll=false;
+const HOWTO=[
+['Which page for which question',`<dl class="gd"><dt>Will it rain in the next hour?</dt><dd><b>Home</b>. It uses the radar, which beats every model for about the first hour.</dd><dt>Today and tomorrow?</dt><dd><b>Forecast</b>, on Best match.</dd><dt>Can I trust it?</dt><dd><b>Models</b>. If most agree, yes. If they are split, it is still open.</dd><dt>Later than 4 days?</dt><dd><b>Certainty</b>. Look at chances, not at one number.</dd></dl>`],
+['Reading the Models page',`<ol><li><b>Headline:</b> the first day on which the models disagree about rain.</li><li><b>Top row of the table:</b> how many models give 1 mm or more. Near all or near none is clear. Around half is a coin toss.</li><li><b>Middle value:</b> usually a better guess than any single model.</li><li><b>Shaded band in the chart:</b> where most models land. Narrow is sure, wide is unsure. The red line is the model you picked.</li><li><b>Earlier runs:</b> read down a column. A number that keeps changing is not to be trusted yet.</li></ol><p>Many models are related, so 20 out of 25 is less than 20 separate opinions.</p>`],
+['Reading the Certainty page',`<p>One model is run many times, each from a slightly different start. That gives a range in place of one answer.</p><ul><li><b>Middle:</b> half of the runs are above it, half below.</li><li><b>1 in 10:</b> a bad case that still happens now and then.</li><li><b>Dark band:</b> half of the runs. <b>Light band:</b> 8 out of 10.</li><li><b>Chance of 5 mm or more:</b> the share of runs that give that much.</li></ul>`],
+['How much rain is that?',`<table class="gt"><tr><th>mm per hour</th><th>What it feels like</th></tr><tr><td>under 0.2</td><td>Drizzle. Damp, no puddles</td></tr><tr><td>0.2 to 1</td><td>Light rain. You want a coat</td></tr><tr><td>1 to 5</td><td>Moderate. Wet without an umbrella</td></tr><tr><td>5 or more</td><td>Heavy. Wait inside if you can</td></tr></table><p>1 mm is one litre of water on each square metre. A 60% chance means it rains on 6 out of 10 days with a forecast like this. It says nothing about how long or how hard.</p>`],
+['The less obvious rows',`<dl class="gd"><dt>Dew point</dt><dd>How moist the air is. Close to the temperature means fog or low cloud. Above 16° feels muggy.</dd><dt>Pressure</dt><dd>Falling fast means wind and rain are coming. High and steady means calm weather.</dd><dt>CAPE</dt><dd>Fuel for thunderstorms. Under 300 is little, above 1000 is a lot.</dd><dt>CIN</dt><dd>The lid on that fuel. A strong lid can stop storms altogether.</dd><dt>Lifted index</dt><dd>Below 0 the air is unstable. Below about -4 strong storms are possible.</dd><dt>0° level</dt><dd>The height where it freezes. Near the ground, rain can turn to snow.</dd><dt>Gusts</dt><dd>Short peaks of wind. These do the damage, not the average.</dd></dl>`],
+['ECMWF IFS or AIFS?',`<p>Both come from the European weather centre.</p><table class="gt"><tr><th></th><th>IFS</th><th>AIFS</th></tr><tr><td>Works by</td><td>Calculating physics</td><td>AI, learned from past weather</td></tr><tr><td>Grid</td><td>9 km</td><td>25 km</td></tr><tr><td>Rain given per</td><td>Hour at first, then 3 and 6 hours</td><td>6 hours</td></tr><tr><td>Better for</td><td>Wind, local detail, timing</td><td>Rain and temperature some days ahead, on average</td></tr></table><p>If the two agree on a day, that is a good sign, because they work so differently. AIFS does start from the same ECMWF measurements, so they can still be wrong together.</p>`],
+['Why models differ',`<ul><li><b>Grid:</b> the distance between points. A 2 km model can draw a shower, a 25 km model only a wet area.</li><li><b>Reach:</b> detailed models stop after 2 to 5 days. Beyond that only the global ones are left.</li><li><b>New run:</b> how often it starts again with fresh measurements.</li><li><b>Step:</b> how often it gives a value. With 6-hour steps the hours in between are filled in.</li></ul>`]];
+function guide(open){
+ const cov=i=>BLEND.includes(i)||i=='meteoblue'||(CMP?!!CMP.by[i]:covers(i)),card=m=>{const g=GUIDE[m.id];return g?`<details class="gm"><summary><span>${esc(m.name)}<small>${esc(m.org)}</small></span></summary><p>${g[4]}</p><dl class="gf"><dt>Covers</dt><dd>${g[0]}</dd><dt>Grid</dt><dd>${esc(m.res)}</dd><dt>Looks ahead</dt><dd>${g[1]}</dd><dt>New run</dt><dd>${g[2]}</dd><dt>Step</dt><dd>${g[3]}</dd></dl><p><b>Watch out:</b> ${g[5]}</p>${cov(m.id)?`<button class="btn q" data-use="${m.id}">Show in Forecast</button>`:`<p class="mute">Does not cover ${esc(S.spot.name)}.</p>`}</details>`:''};
+ $('#guhow').innerHTML=HOWTO.map(([t,b],i)=>`<details class="gm"${open&&i==1?' open':''}><summary><span>${t}</span></summary>${b}</details>`).join('');
+ mark($('#guall'),gAll?'all':'here');$('#gumod').innerHTML=Object.keys(REG).map(r=>{const l=MODELS.filter(m=>m.reg==r&&(gAll||cov(m.id)));return l.length?`<h3>${REG[r]}</h3>${l.map(card).join('')}`:''}).join('');
+ $('#gunote').textContent=gAll?`All ${NMOD} models, and the 2 blends.`:CMP?`The ones that cover ${S.spot.name}.`:`The ones for this part of the world. Open the Models page once to narrow it down to ${S.spot.name}.`}
+const openGuide=o=>{guide(o);$('#dset').close();$('#dguide').showModal();$('#dguide').scrollTop=0};
+
 /* ---------- turbulence: an extra tab, off until it is switched on in the settings ---------- */
 /* Ellrod index (TI2) = vertical wind shear x (deformation + convergence), from GFS winds at the point and 0.5 degrees around it. Published limits: 4, 8 and 12 (x 1e-7 per s2). */
 const TL=[850,700,600,500,400,350,300,250,200,150],RAD=Math.PI/180,tbOn=()=>store.get('tb',false),zkm=p=>44.33*(1-(p/1013.250)**.1903);
@@ -763,6 +823,7 @@ $('#tb-t').onchange=e=>{const t=new Date(e.target.value).getTime()/1000;if(ok(t)
 $('#tbon').onchange=e=>{store.set('tb',e.target.checked);tabBar();openTab(e.target.checked?S.tab:S.tab=='tb'?'home':S.tab)};
 $('#star').onclick=()=>{S.favs=S.favs.some(f=>same(f,S.spot))?S.favs.filter(f=>!same(f,S.spot)):[...S.favs,S.spot];store.set('favs',S.favs);head()};
 $('#gear').onclick=()=>{const U={t:['Temperature',{c:'°C',f:'°F'}],w:['Wind',{kmh:'km/h',ms:'m/s',kn:'knots',mph:'mph',bft:'Beaufort'}],p:['Rain',{mm:'mm',in:'inch'}]};$('#units').innerHTML=`<label for="u-theme">Appearance<select id="u-theme">${Object.entries({auto:'Same as phone',light:'Light',dark:'Dark'}).map(([v,x])=>`<option value="${v}"${theme()==v?' selected':''}>${x}</option>`).join('')}</select></label>`+Object.entries(U).map(([k,[n,o]])=>`<label for="u-${k}">${n}<select id="u-${k}">${Object.entries(o).map(([v,x])=>`<option value="${v}"${S.u[k]==v?' selected':''}>${x}</option>`).join('')}</select></label>`).join('');$('#tbon').checked=tbOn();$('#dset').showModal()};
+$('#gbtn').onclick=()=>openGuide();$('#gcmp').onclick=()=>openGuide(1);$('#gback').onclick=()=>{$('#dguide').close();$('#gear').click()};$('#guall').onclick=e=>{const b=e.target.closest('[data-v]');if(b){gAll=b.dataset.v=='all';guide()}};$('#gumod').onclick=e=>{const b=e.target.closest('[data-use]');if(b){$('#dguide').close();openTab('fc');setModel(b.dataset.use)}};
 $('#mbk2').onclick=()=>{$('#dset').close();keyDialog()};
 $('#mbform').onsubmit=e=>{e.preventDefault();store.set('mbkey',$('#mbk').value.trim());store.set('mbc',{});$('#dkey').close();CMP=null;if(mbKey()){S.model='';setModel('meteoblue')}else if(S.model=='meteoblue')setModel('mix')};
 $('#units').onchange=e=>{if(e.target.id=='u-theme'){store.set('theme',e.target.value);return setTheme()}S.u[e.target.id.slice(2)]=e.target.value;store.set('u',S.u);load()};
